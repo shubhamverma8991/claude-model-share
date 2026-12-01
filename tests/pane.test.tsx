@@ -226,33 +226,55 @@ const localDay = (iso: string) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+type On = Parameters<Parameters<typeof test>[1]>[1]
+
+// The engine as the weekly tests need it: a weekly limit at pct() resetting on
+// Nov 19, the clock at now(), the scan given, and store writes kept in saved.
+const stubWeek = (
+  on: On,
+  { pct, now, scan = SCAN, saved = {} }: {
+    pct: () => number
+    now: () => number
+    scan?: object
+    saved?: Record<string, unknown>
+  },
+) => {
+  on('command.register', () => ({ value: { command: 'model-share' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', (_, e) => {
+    saved[e.key] = e.value
+    return { value: undefined }
+  })
+  on('clock.every', () => ({ value: { cancel: () => {} } }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: {},
+      rateLimits: [{ kind: 'seven_day', percentUsed: pct(), resetsAt: '2026-11-19T14:00:00.000Z' }],
+    },
+  }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(scan), stderr: '' } }))
+  on('clock.now', () => ({ value: now() }))
+}
+
+const SAT = Date.parse('2026-11-14T14:00:00.000Z')
+
 test('the weekly burn line and usage per day', async ($, on) => {
   const days = {
     [localDay('2026-11-12T16:00:00.000Z')]: 4_000_000,
     [localDay('2026-11-13T12:00:00.000Z')]: 12_000_000,
     [localDay('2026-11-14T12:00:00.000Z')]: 4_860_013.8,
   }
-  on('command.register', () => ({ value: { command: 'model-share' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('ui.status', () => ({ value: undefined }))
-  on('store.get', () => ({ value: undefined }))
-  on('store.set', () => ({ value: undefined }))
-  on('session.usage', () => ({
-    value: {
-      startedAt: 0,
-      context: {},
-      rateLimits: [{ kind: 'seven_day', percentUsed: 59, resetsAt: '2026-11-19T14:00:00.000Z' }],
-    },
-  }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify({ ...SCAN, days }), stderr: '' } }))
-  on('clock.now', () => ({ value: Date.parse('2026-11-14T14:00:00.000Z') }))
+  stubWeek(on, { pct: () => 59, now: () => SAT, scan: { ...SCAN, days } })
 
   // 59% in 2 days is ~30% a day; 41% left over the 5 days to the reset is ~8% a day.
   const ran = await $.command.run({ command: 'model-share', args: '' })
   expect(ran.text).toContain('Burning ~30%/day · budget to last: ~8%/day')
   expect(ran.text).toMatch(/Per day: .*%/)
 
-  const today = new Date('2026-11-14T14:00:00.000Z').toLocaleDateString('en-US', { weekday: 'short' })
+  const today = new Date(SAT).toLocaleDateString('en-US', { weekday: 'short' })
   // Weekday over its share, in columns, on every surface.
   for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -271,21 +293,8 @@ test('the weekly burn line and usage per day', async ($, on) => {
 
 test('no burn line in the first hours of the week or once the limit is reached', async ($, on) => {
   let pct = 3
-  on('command.register', () => ({ value: { command: 'model-share' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('ui.status', () => ({ value: undefined }))
-  on('store.get', () => ({ value: undefined }))
-  on('store.set', () => ({ value: undefined }))
-  on('session.usage', () => ({
-    value: {
-      startedAt: 0,
-      context: {},
-      rateLimits: [{ kind: 'seven_day', percentUsed: pct, resetsAt: '2026-11-19T14:00:00.000Z' }],
-    },
-  }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(SCAN), stderr: '' } }))
   let now = Date.parse('2026-11-12T15:00:00.000Z') // an hour into the week
-  on('clock.now', () => ({ value: now }))
+  stubWeek(on, { pct: () => pct, now: () => now })
 
   await $.command.run({ command: 'model-share', args: '' })
   let ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -309,24 +318,7 @@ test('no burn line in the first hours of the week or once the limit is reached',
 
 test('VS Code: thin bars like the desktop, and an Auto refresh button that steps through the choices', async ($, on) => {
   const saved: Record<string, unknown> = {}
-  on('command.register', () => ({ value: { command: 'model-share' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('ui.status', () => ({ value: undefined }))
-  on('store.get', () => ({ value: undefined }))
-  on('store.set', (_, e) => {
-    saved[e.key] = e.value
-    return { value: undefined }
-  })
-  on('clock.every', () => ({ value: { cancel: () => {} } }))
-  on('session.usage', () => ({
-    value: {
-      startedAt: 0,
-      context: {},
-      rateLimits: [{ kind: 'seven_day', percentUsed: 59, resetsAt: '2026-11-19T14:00:00.000Z' }],
-    },
-  }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(SCAN), stderr: '' } }))
-  on('clock.now', () => ({ value: Date.parse('2026-11-14T14:00:00.000Z') }))
+  stubWeek(on, { pct: () => 59, now: () => SAT, saved })
 
   await $.command.run({ command: 'model-share', args: '' })
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
@@ -337,7 +329,7 @@ test('VS Code: thin bars like the desktop, and an Auto refresh button that steps
   expect(saved.refreshMs).toBe(5 * 60_000)
   // The weekly bar: 59% filled, the even-pace tick at 29% of the week, thin.
   const thin = (await ui.findAll({ type: 'Box' })).filter(b => b.props.height === 0.35)
-  expect(thin.some(b => b.props.width === '59%' || b.props.width === '28%')).toBe(true)
+  expect(thin.some(b => b.props.width === '28%')).toBe(true)
   await ui.unmount()
 
   // The desktop keeps its dropdown.
