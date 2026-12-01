@@ -488,7 +488,7 @@ export const register: Register = on => {
     // fraction of a row of padding above Weekly and Context instead (padding it
     // draws at fractions), as the desktop's gaps set the meters apart.
     const space = e.surface === 'vscode' ? 0 : 1
-    const meterTop = e.surface === 'vscode' ? 0.4 : 0
+    const meterTop = e.surface === 'vscode' ? 0.8 : 0
     // A little room above and below the limits box: VS Code counts spacing in
     // whole rows, so a fraction of one; the desktop app's own scale elsewhere.
     const padY = e.surface === 'vscode' ? 0.3 : 1
@@ -549,7 +549,10 @@ export const register: Register = on => {
           </Box>
         </Box>
         {barBelow && Svg ? (
-          <Svg key={`bar-${label}`} alt={`${label} ${fmtPct(pct)} used`} source={barSvg(segments, tick)} height={BAR_PX} />
+          // A little room above and below the bar, so it doesn't touch the text.
+          <Box key={`bar-${label}`} paddingY={0.25}>
+            <Svg alt={`${label} ${fmtPct(pct)} used`} source={barSvg(segments, tick)} height={BAR_PX} />
+          </Box>
         ) : null}
         {note ? <Text dimColor wrap="truncate-end">{note}</Text> : null}
         {extra ?? null}
