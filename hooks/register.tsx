@@ -34,6 +34,11 @@ const INTERVALS = [
   { value: String(10 * 60_000), label: '10 min' },
   { value: '0', label: 'Off' },
 ] as const
+// The choice after `ms` in INTERVALS, wrapping round (an unlisted one starts over).
+const nextInterval = (ms: number) => {
+  const i = INTERVALS.findIndex(o => o.value === String(ms))
+  return Number(INTERVALS[(i + 1) % INTERVALS.length]?.value ?? DEFAULT_REFRESH_MS)
+}
 const intervalLabel = (ms: number) =>
   ms <= 0 ? 'off' : ms % 60_000 === 0 ? `${ms / 60_000}m` : `${Math.round(ms / 1000)}s`
 
@@ -386,6 +391,43 @@ const barSvg = (segments: Segment[], tick?: number) => {
   )
 }
 
+// A bar as flat pieces left to right, for surfaces drawn with Boxes: the
+// segments side by side, then the track (transparent, the Box's own), with the
+// even-pace tick (0..1) cut in as a narrow grey piece. Widths in percent.
+const TICK_PCT = 1
+const pieces = (segments: Segment[], tick?: number): Segment[] => {
+  const ends: { at: number; color: string }[] = []
+  let x = 0
+  for (const seg of segments) {
+    const w = Math.min(100 - x, Math.max(0, seg.pct))
+    if (w > 0) ends.push({ at: (x += w), color: seg.color })
+  }
+  const colorAt = (pos: number) => ends.find(e => pos < e.at)?.color ?? 'transparent'
+  const cuts = new Set<number>([0, 100, ...ends.map(e => e.at)])
+  let t0 = -1
+  let t1 = -1
+  if (tick !== undefined) {
+    t0 = Math.min(100 - TICK_PCT, Math.max(0, tick * 100 - TICK_PCT / 2))
+    t1 = t0 + TICK_PCT
+    cuts.add(t0).add(t1)
+  }
+  const sorted = [...cuts].sort((p, q) => p - q)
+  const out: Segment[] = []
+  for (let i = 0; i + 1 < sorted.length; i++) {
+    const from = sorted[i] ?? 0
+    const to = sorted[i + 1] ?? 0
+    if (to - from <= 0) continue
+    const mid = (from + to) / 2
+    const color = mid >= t0 && mid < t1 ? TICK_COLOR : colorAt(mid)
+    const last = out[out.length - 1]
+    if (last && last.color === color) last.pct += to - from
+    else out.push({ pct: to - from, color })
+  }
+  // Whole percents (a surface takes no finer), adding up to 100.
+  const whole = apportion(out.map(p => p.pct), 100)
+  return out.map((p, i) => ({ ...p, pct: whole[i] ?? 0 })).filter(p => p.pct > 0)
+}
+
 // The running auto-refresh timer; a reload of the mod drops it and
 // session.start sets a new one.
 let timer: Timer | undefined
@@ -476,8 +518,10 @@ export const register: Register = on => {
     // Thin SVG bars only in the desktop app: VS Code draws an Svg at full
     // width, which breaks the label / bar / figure row apart.
     const Svg = e.surface === 'desktop' && 'Svg' in table ? table.Svg : undefined
-    // VS Code draws each spacing step much taller than the desktop app.
-    const space = e.surface === 'vscode' ? 0 : 1
+    // VS Code draws each spacing step much taller than the desktop app: its
+    // small named step there, enough to set the bars apart as on the desktop.
+    const space = e.surface === 'vscode' ? 'sm' : 1
+    const thin = e.surface === 'vscode'
     // A little room above and below the limits box: VS Code counts spacing in
     // whole rows, so a fraction of one; the desktop app's own scale elsewhere.
     const padY = e.surface === 'vscode' ? 0.3 : 1
@@ -506,6 +550,16 @@ export const register: Register = on => {
       Svg ? (
         <Box key={key} flexGrow={1} flexShrink={1} height={1} alignItems="center">
           <Svg alt={alt} source={barSvg(segments, tick)} height={BAR_PX} />
+        </Box>
+      ) : thin ? (
+        // VS Code: a thin line like the desktop's, as flat Boxes a fraction of a
+        // row tall (it draws an Svg at full width): each piece's colour along it.
+        <Box key={key} flexGrow={1} flexShrink={1} height={1} justifyContent="center">
+          <Box flexDirection="row" height={0.35} backgroundColor={TRACK}>
+            {pieces(segments, tick).map((piece, i) => (
+              <Box key={`${key}-${i}`} width={`${piece.pct}%`} height={0.35} backgroundColor={piece.color} />
+            ))}
+          </Box>
         </Box>
       ) : (
         <Box key={key} flexDirection="row" flexGrow={1} height={1} backgroundColor={TRACK}>
@@ -542,22 +596,12 @@ export const register: Register = on => {
       </Box>
     )
 
-    // Under the Weekly bar: the burn line, then each day of the window so far,
-    // today in bold. Text only, no bars. The desktop app sets each weekday over
-    // its share in columns; VS Code and the terminal draw those rows tall and
-    // spread out, so there it's one compact line: "Thu 0% · Fri 4% · Sat 1%".
+    // Under the Weekly bar: the burn line, then each day of the window so far
+    // (weekday over its share), today in bold. Text only, no bars.
     const weekExtra = (
       <Box key="week-extra" flexDirection="column">
         {burn ? <Text dimColor wrap="truncate-end">{burn}</Text> : null}
-        {days.length && e.surface !== 'desktop' ? (
-          <Text dimColor>
-            {days.map(d => (
-              <Text key={`day-${d.key}`} bold={d.isToday} dimColor={!d.isToday}>
-                {`${d.label} ${d.value}`}
-              </Text>
-            )).flatMap((t, i) => (i ? [<Text key={`sep-${i}`} dimColor>{' · '}</Text>, t] : [t]))}
-          </Text>
-        ) : days.length ? (
+        {days.length ? (
           <Box flexDirection="row">
             {days.map(d => (
               <Box key={`day-${d.key}`} flexDirection="column" flexGrow={1} width={0} alignItems="center">
@@ -667,13 +711,23 @@ export const register: Register = on => {
         <Box flexDirection="column">
           <Text dimColor>Claude Code only · {snap.files} files this week</Text>
           <Box flexDirection="row" justifyContent="space-between" alignItems="center" marginTop={1}>
-            <Select
-              key="auto-refresh"
-              label="Auto refresh"
-              options={INTERVALS}
-              value={INTERVALS.some(o => o.value === String(everyMs)) ? String(everyMs) : undefined}
-              onSelect={value => void setRefreshEvery($, Number(value))}
-            />
+            {e.surface === 'vscode' ? (
+              // VS Code draws a Select as a full-width dropdown with its label on
+              // a line above: a button that steps through the choices instead.
+              <Button
+                key="auto-refresh"
+                label={`Auto refresh: ${INTERVALS.find(o => o.value === String(everyMs))?.label ?? intervalLabel(everyMs)}`}
+                onPress={() => void setRefreshEvery($, nextInterval(everyMs))}
+              />
+            ) : (
+              <Select
+                key="auto-refresh"
+                label="Auto refresh"
+                options={INTERVALS}
+                value={INTERVALS.some(o => o.value === String(everyMs)) ? String(everyMs) : undefined}
+                onSelect={value => void setRefreshEvery($, Number(value))}
+              />
+            )}
             <Box flexDirection="row" gap={1}>
               <Button
                 key="split"
