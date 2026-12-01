@@ -395,6 +395,8 @@ const barSvg = (segments: Segment[], tick?: number) => {
 // segments side by side, then the track (transparent, the Box's own), with the
 // even-pace tick (0..1) cut in as a narrow grey piece. Widths in percent.
 const TICK_PCT = 1
+// The thin bar's thickness in VS Code, in rows of padding.
+const THIN_ROWS = 0.3
 const pieces = (segments: Segment[], tick?: number): Segment[] => {
   const ends: { at: number; color: string }[] = []
   let x = 0
@@ -518,9 +520,12 @@ export const register: Register = on => {
     // Thin SVG bars only in the desktop app: VS Code draws an Svg at full
     // width, which breaks the label / bar / figure row apart.
     const Svg = e.surface === 'desktop' && 'Svg' in table ? table.Svg : undefined
-    // VS Code draws each spacing step much taller than the desktop app: its
-    // small named step there, enough to set the bars apart as on the desktop.
-    const space = e.surface === 'vscode' ? 'sm' : 1
+    // VS Code draws each spacing step much taller than the desktop app, and
+    // rounds a fractional gap or height to nothing: no gaps there, and a
+    // fraction of a row of padding above Weekly and Context instead (padding it
+    // draws at fractions), as the desktop's gaps set the meters apart.
+    const space = e.surface === 'vscode' ? 0 : 1
+    const meterTop = e.surface === 'vscode' ? 0.4 : 0
     const thin = e.surface === 'vscode'
     // A little room above and below the limits box: VS Code counts spacing in
     // whole rows, so a fraction of one; the desktop app's own scale elsewhere.
@@ -552,12 +557,12 @@ export const register: Register = on => {
           <Svg alt={alt} source={barSvg(segments, tick)} height={BAR_PX} />
         </Box>
       ) : thin ? (
-        // VS Code: a thin line like the desktop's, as flat Boxes a fraction of a
-        // row tall (it draws an Svg at full width): each piece's colour along it.
+        // VS Code: a thin line like the desktop's (it draws an Svg at full width),
+        // as flat Boxes whose only height is a fraction of a row of padding.
         <Box key={key} flexGrow={1} flexShrink={1} height={1} justifyContent="center">
-          <Box flexDirection="row" height={0.35} backgroundColor={TRACK}>
+          <Box flexDirection="row" backgroundColor={TRACK}>
             {pieces(segments, tick).map((piece, i) => (
-              <Box key={`${key}-${i}`} width={`${piece.pct}%`} height={0.35} backgroundColor={piece.color} />
+              <Box key={`${key}-${i}`} width={`${piece.pct}%`} paddingTop={THIN_ROWS} backgroundColor={piece.color} />
             ))}
           </Box>
         </Box>
@@ -581,7 +586,7 @@ export const register: Register = on => {
       tick?: number,
       extra?: ReturnType<typeof Text>,
     ) => (
-      <Box key={`meter-${label}`} flexDirection="column">
+      <Box key={`meter-${label}`} flexDirection="column" paddingTop={label === '5 Hour' ? 0 : meterTop}>
         <Box flexDirection="row" alignItems="center" gap={1}>
           <Box width={7} flexShrink={0}>
             <Text>{label}</Text>
