@@ -629,7 +629,7 @@ export const register: Register = on => {
                 <Text color={CONTEXT_COLOR}>Messages</Text> {fmtTokens(ctx.messages)} · <Text color={TOOLS_COLOR}>Tools</Text>{' '}
                 {fmtTokens(ctx.tools)} · Other {fmtTokens(ctx.other)}
               </Text>
-              <Box flexDirection="row" gap={1} marginTop={space}>
+              <Box flexDirection="row" gap={1} marginTop={space} paddingTop={e.surface === 'vscode' ? 0.5 : 0}>
                 <Button key="compact" label="Compact" onPress={() => void compactNow($)} />
                 {snap.autoCompact !== undefined ? (
                   <Button
