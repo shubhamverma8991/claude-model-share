@@ -5,7 +5,7 @@ A [Claude Code](https://claude.com/claude-code) mod that shows **which models yo
 Think of your week like distance driven: if you've driven 10 km, how much of it was by car, bike or truck? Here, everything you used this week is 100%, and each model gets its share.
 
 <p align="center">
-  <img src="assets/pane.gif" alt="The Model share pane refreshing: 5-hour limit at 17% (hits 100% in about 1h 15m), weekly limit at 66%, burning about 24% a day with about 8% a day left to last until the reset (Thursday 3%, Friday 24%, Saturday 27%, Sunday 12%), context at 44% split into messages, tools and other, and this week's usage split Opus 5.5 44%, Fable 5.2 29%, Sonnet 5.5 27%" width="480">
+  <img src="assets/pane.gif?v=1.1" alt="The Model share pane refreshing: 5-hour limit at 17% (hits 100% in about 1h 15m), weekly limit at 66%, burning about 24% a day with about 8% a day left to last until the reset (Thursday 3%, Friday 24%, Saturday 27%, Sunday 12%), context at 44% split into messages, tools and other, and this week's usage split Opus 5.5 44%, Fable 5.2 29%, Sonnet 5.5 27%" width="480">
 </p>
 
 ```
