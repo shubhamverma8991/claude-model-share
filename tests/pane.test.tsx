@@ -81,10 +81,10 @@ test('a client without the limit shows the one another session saw', async ($, o
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
   expect(await ui.find({ type: 'Text', text: /^59%$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Limits as of/ })).toBeTruthy()
-  // VS Code: the 5-hour figure another session saw, and cell bars, not SVG
+  // VS Code: the 5-hour figure another session saw, and thin SVG bars (5 Hour, Weekly)
   expect(await ui.find({ type: 'Text', text: /^5 Hour$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /^17%$/ })).toBeTruthy()
-  expect((await ui.findAll({ type: 'Svg' })).length).toBe(0)
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(2)
   await ui.unmount()
 })
 
@@ -327,9 +327,8 @@ test('VS Code: thin bars like the desktop, and an Auto refresh button that steps
   expect(await ui.find({ type: 'Button', label: 'Auto refresh: 3 min' })).toBeTruthy()
   await ui.press({ key: 'auto-refresh' })
   expect(saved.refreshMs).toBe(5 * 60_000)
-  // The weekly bar: 59% filled, the even-pace tick at 29% of the week, thin.
-  const thin = (await ui.findAll({ type: 'Box' })).filter(b => b.props.paddingTop === 0.3 && typeof b.props.width === 'string')
-  expect(thin.some(b => b.props.width === '28%')).toBe(true)
+  // The weekly bar: a thin SVG on its own line, as the desktop draws it.
+  expect(await ui.find({ type: 'Svg', alt: 'Weekly 59% used' })).toBeTruthy()
   await ui.unmount()
 
   // The desktop keeps its dropdown.
