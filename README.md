@@ -5,7 +5,7 @@ A [Claude Code](https://claude.com/claude-code) mod that shows **which models yo
 Think of your week like distance driven: if you've driven 10 km, how much of it was by car, bike or truck? Here, everything you used this week is 100%, and each model gets its share.
 
 <p align="center">
-  <img src="assets/pane.gif" alt="The Model share pane refreshing: 5-hour limit at 17% (hits 100% in about 1h 15m), weekly limit at 66%, context at 44% split into messages, tools and other, and this week's usage split Opus 5.5 44%, Fable 5.2 29%, Sonnet 5.5 27%" width="480">
+  <img src="assets/pane.gif" alt="The Model share pane refreshing: 5-hour limit at 17% (hits 100% in about 1h 15m), weekly limit at 66%, burning about 24% a day with about 8% a day left to last until the reset (Thursday 3%, Friday 24%, Saturday 27%, Sunday 12%), context at 44% split into messages, tools and other, and this week's usage split Opus 5.5 44%, Fable 5.2 29%, Sonnet 5.5 27%" width="480">
 </p>
 
 ```
@@ -19,6 +19,8 @@ Think of your week like distance driven: if you've driven 10 km, how much of it 
 - **Compact / Auto compact** — compact the conversation (same as `/compact`), or turn Claude Code's Auto-compact setting on or off.
 - **Weekly limit used** — the same "7-day" figure Claude Code reports, as a bar colored by pace:
   green when you're using it no faster than the week is passing, amber when slightly ahead, red when you'd run out more than a day before the reset. The line under it says when you'd hit 100% at this rate.
+- **Daily burn** — under the weekly bar, how much of the limit you've used per day on average so far, and how much you can spend per day to make it last until the reset (e.g. "Burning ~24%/day · budget to last: ~8%/day").
+- **Usage per day** — each day of the window so far, with its share of the weekly limit (e.g. Thu 3% · Fri 24% · Sat 27% · Sun 12%, adding up to the 66% used), today in bold.
 - **Your weekly window** — when it started and when it resets (it follows your plan's 7-day reset, e.g. Thursday 7:30 PM to Thursday 7:30 PM), and resets with it.
 - **Share per model** — each model's share of everything you used this week (adding up to 100%), with its token count.
 - **Input / output split** — press **In / out** to see each model's input, output and cached tokens (e.g. `in 2.2M · out 386k · cached 79.6M`), handy for spotting which model writes the most.
@@ -88,7 +90,7 @@ python3 -I <plugin folder>/hooks/scan.py <week start>
 
 `hooks/scan.py` is the script in this repository. Its only argument is the start of your weekly window (a number, or `auto`), and it runs in Python's isolated mode (`-I`). The mod starts it when a session opens, after each Claude reply, when your weekly limit figure changes, on **Refresh**, and on the auto-refresh timer. It never runs any other program and never runs code it downloads.
 
-**What it reads.** Your Claude Code session files under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`). These files hold your conversations. The script reads only the records of Claude's replies, and from each one keeps only the model name, the four token counts, the timestamp and the reply's ID (to count each reply once). It never keeps, prints or passes on message text. It prints one small JSON result: total tokens per model and the number of files read. The mod also reads your 5-hour and weekly limit figures, and this session's context usage (from Claude Code's local estimate, with no API call), from Claude Code.
+**What it reads.** Your Claude Code session files under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`). These files hold your conversations. The script reads only the records of Claude's replies, and from each one keeps only the model name, the four token counts, the timestamp and the reply's ID (to count each reply once). It never keeps, prints or passes on message text. It prints one small JSON result: total tokens per model, total tokens per day, and the number of files read. The mod also reads your 5-hour and weekly limit figures, and this session's context usage (from Claude Code's local estimate, with no API call), from Claude Code.
 
 **What it changes.** Only when you press its buttons: **Compact** runs Claude Code's own compaction (as `/compact` does), and **Auto compact** flips Claude Code's Auto-compact setting (as `/config` does). Nothing else.
 
