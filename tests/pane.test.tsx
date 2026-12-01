@@ -328,7 +328,7 @@ test('VS Code: thin bars like the desktop, and an Auto refresh button that steps
   await ui.press({ key: 'auto-refresh' })
   expect(saved.refreshMs).toBe(5 * 60_000)
   // The weekly bar: 59% filled, the even-pace tick at 29% of the week, thin.
-  const thin = (await ui.findAll({ type: 'Box' })).filter(b => b.props.height === 0.35)
+  const thin = (await ui.findAll({ type: 'Box' })).filter(b => b.props.paddingTop === 0.3 && typeof b.props.width === 'string')
   expect(thin.some(b => b.props.width === '28%')).toBe(true)
   await ui.unmount()
 
