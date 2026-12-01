@@ -252,15 +252,28 @@ test('the weekly burn line and usage per day', async ($, on) => {
   expect(ran.text).toContain('Burning ~30%/day · budget to last: ~8%/day')
   expect(ran.text).toMatch(/Per day: .*%/)
 
-  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+  const today = new Date('2026-11-14T14:00:00.000Z').toLocaleDateString('en-US', { weekday: 'short' })
+  // VS Code and the terminal: the days on one compact line, today last.
+  for (const surface of ['terminal', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: 'Burning ~30%/day · budget to last: ~8%/day' })).toBeTruthy()
+    const line = await ui.find({ type: 'Text', text: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+% · .* \d+%$/ })
+    expect(line?.text).toBeTruthy()
+    const perDay = [...(line?.text ?? '').matchAll(/(\w{3}) (\d+)%/g)]
+    expect(perDay.length).toBeGreaterThanOrEqual(3)
+    expect(perDay[perDay.length - 1]?.[1]).toBe(today)
+    expect(perDay.reduce((a, m) => a + Number(m[2]), 0)).toBe(59)
+    await ui.unmount()
+  }
+
+  // The desktop app: weekday over share, in columns.
+  for (const surface of ['desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: 'Burning ~30%/day · budget to last: ~8%/day' })).toBeTruthy()
     // Each day's share of the limit: whole percents adding up to the 59% used.
     const labels = (await ui.findAll({ type: 'Text', text: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/ })).map(t => t.text)
     expect(labels.length).toBeGreaterThanOrEqual(3)
-    expect(labels[labels.length - 1]).toBe(
-      new Date('2026-11-14T14:00:00.000Z').toLocaleDateString('en-US', { weekday: 'short' }),
-    )
+    expect(labels[labels.length - 1]).toBe(today)
     const all = (await ui.findAll({ type: 'Text', text: /^\d+%$/ })).map(t => Number(t.text.slice(0, -1)))
     // the limit's 59% first, then one per day, then the three model shares
     const perDay = all.slice(1, 1 + labels.length)

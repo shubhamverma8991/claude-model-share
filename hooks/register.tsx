@@ -542,12 +542,22 @@ export const register: Register = on => {
       </Box>
     )
 
-    // Under the Weekly bar: the burn line, then each day of the window so far
-    // (weekday over its share), today in bold. Text only, no bars.
+    // Under the Weekly bar: the burn line, then each day of the window so far,
+    // today in bold. Text only, no bars. The desktop app sets each weekday over
+    // its share in columns; VS Code and the terminal draw those rows tall and
+    // spread out, so there it's one compact line: "Thu 0% · Fri 4% · Sat 1%".
     const weekExtra = (
       <Box key="week-extra" flexDirection="column">
         {burn ? <Text dimColor wrap="truncate-end">{burn}</Text> : null}
-        {days.length ? (
+        {days.length && e.surface !== 'desktop' ? (
+          <Text dimColor>
+            {days.map(d => (
+              <Text key={`day-${d.key}`} bold={d.isToday} dimColor={!d.isToday}>
+                {`${d.label} ${d.value}`}
+              </Text>
+            )).flatMap((t, i) => (i ? [<Text key={`sep-${i}`} dimColor>{' · '}</Text>, t] : [t]))}
+          </Text>
+        ) : days.length ? (
           <Box flexDirection="row">
             {days.map(d => (
               <Box key={`day-${d.key}`} flexDirection="column" flexGrow={1} width={0} alignItems="center">
