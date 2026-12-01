@@ -219,3 +219,90 @@ test('5-hour limit, context and the compact controls', async ($, on) => {
   expect(calls).toContain('config:autoCompact=false')
   await ui.unmount()
 })
+
+// Local calendar day, as the scanner keys them.
+const localDay = (iso: string) => {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+test('the weekly burn line and usage per day', async ($, on) => {
+  const days = {
+    [localDay('2026-11-12T16:00:00.000Z')]: 4_000_000,
+    [localDay('2026-11-13T12:00:00.000Z')]: 12_000_000,
+    [localDay('2026-11-14T12:00:00.000Z')]: 4_860_013.8,
+  }
+  on('command.register', () => ({ value: { command: 'model-share' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: {},
+      rateLimits: [{ kind: 'seven_day', percentUsed: 59, resetsAt: '2026-11-19T14:00:00.000Z' }],
+    },
+  }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify({ ...SCAN, days }), stderr: '' } }))
+  on('clock.now', () => ({ value: Date.parse('2026-11-14T14:00:00.000Z') }))
+
+  // 59% in 2 days is ~30% a day; 41% left over the 5 days to the reset is ~8% a day.
+  const ran = await $.command.run({ command: 'model-share', args: '' })
+  expect(ran.text).toContain('Burning ~30%/day · budget to last: ~8%/day')
+  expect(ran.text).toMatch(/Per day: .*%/)
+
+  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: 'Burning ~30%/day · budget to last: ~8%/day' })).toBeTruthy()
+    // Each day's share of the limit: whole percents adding up to the 59% used.
+    const labels = (await ui.findAll({ type: 'Text', text: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/ })).map(t => t.text)
+    expect(labels.length).toBeGreaterThanOrEqual(3)
+    expect(labels[labels.length - 1]).toBe(
+      new Date('2026-11-14T14:00:00.000Z').toLocaleDateString('en-US', { weekday: 'short' }),
+    )
+    const all = (await ui.findAll({ type: 'Text', text: /^\d+%$/ })).map(t => Number(t.text.slice(0, -1)))
+    // the limit's 59% first, then one per day, then the three model shares
+    const perDay = all.slice(1, 1 + labels.length)
+    expect(perDay.reduce((a, b) => a + b, 0)).toBe(59)
+    await ui.unmount()
+  }
+})
+
+test('no burn line in the first hours of the week or once the limit is reached', async ($, on) => {
+  let pct = 3
+  on('command.register', () => ({ value: { command: 'model-share' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: {},
+      rateLimits: [{ kind: 'seven_day', percentUsed: pct, resetsAt: '2026-11-19T14:00:00.000Z' }],
+    },
+  }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(SCAN), stderr: '' } }))
+  let now = Date.parse('2026-11-12T15:00:00.000Z') // an hour into the week
+  on('clock.now', () => ({ value: now }))
+
+  await $.command.run({ command: 'model-share', args: '' })
+  let ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Burning/ })).toBeFalsy()
+  await ui.unmount()
+
+  pct = 100
+  now = Date.parse('2026-11-18T14:00:00.000Z')
+  await $.command.run({ command: 'model-share', args: '' })
+  ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Burning/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^Limit reached/ })).toBeTruthy()
+  await ui.unmount()
+
+  // The last day: what's left, for the hours left.
+  pct = 90
+  now = Date.parse('2026-11-19T04:00:00.000Z')
+  const ran = await $.command.run({ command: 'model-share', args: '' })
+  expect(ran.text).toContain('Burning ~14%/day · ~10% left for the last 10h 0m')
+})

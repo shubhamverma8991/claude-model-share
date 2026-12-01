@@ -31,6 +31,8 @@ export type Snapshot = {
   fiveHour?: FiveHour
   /** This session's context window. */
   context?: ContextUse
+  /** Weighted tokens per local calendar day ("YYYY-MM-DD") in the window. */
+  days?: Record<string, number>
   /** Claude Code's Auto-compact setting, when /config has the row. */
   autoCompact?: boolean
   files: number

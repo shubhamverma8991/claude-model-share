@@ -10,6 +10,7 @@ const PANE = 'model-share'
 const TITLE = 'Model share'
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
 const CONTEXT_COLOR = '#5BC8E8'
 const TOOLS_COLOR = '#A78BFA'
 const OTHER_COLOR = '#6E6E73'
@@ -48,12 +49,13 @@ const refreshEvery = atom({ plugin: 'model-share', key: 'refreshMs' } as const, 
 const showSplit = atom({ plugin: 'model-share', key: 'showSplit' } as const, false)
 
 const snapshot = atom({ plugin: 'model-share', key: 'snapshot' } as const, null, {
-  shape: 'snapshot-3',
+  shape: 'snapshot-4',
 })
 
 type Scan = {
   models: Record<string, number>
   split?: Record<string, TokenSplit>
+  days?: Record<string, number>
   files: number
   start: number
 }
@@ -166,6 +168,51 @@ const paceOf = (used: number, start: number, reset: number, now: number): Pace |
   return { weekGone, tone: ratio > 1.5 ? 'error' : 'warning', text: `Hits 100% ~${day} – ${resets}` }
 }
 
+// The weekly limit per day: the average used per day so far, and what's left
+// to spend per day until the reset. `at` is when the figure was read.
+const burnOf = (used: number, start: number, reset: number, at: number, now: number) => {
+  if (used >= 100 || (at - start) / (reset - start) < 0.02) return undefined
+  const perDay = (used * DAY_MS) / (at - start)
+  const leftMs = reset - now
+  if (leftMs <= 0) return undefined
+  const rest = Math.max(0, 100 - used)
+  const budget =
+    leftMs >= DAY_MS
+      ? `budget to last: ~${fmtPct((rest * DAY_MS) / leftMs)}/day`
+      : `~${fmtPct(rest)} left for the last ${leftHm(leftMs)}`
+  return `Burning ~${fmtPct(perDay)}/day · ${budget}`
+}
+
+// Each calendar day of the window so far, oldest first, with its weekday and
+// its share: of the weekly limit (whole percents adding up to the limit used)
+// when that's known, else its tokens.
+type DayCell = { key: string; label: string; value: string; isToday: boolean }
+const dayKey = (ms: number) => {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const daysOf = (snap: Snapshot): DayCell[] => {
+  if (!snap.days || !snap.start) return []
+  const keys: string[] = []
+  const labels: string[] = []
+  const today = dayKey(snap.updatedAt)
+  for (let t = snap.start; keys.length < 8; t += DAY_MS) {
+    const k = dayKey(Math.min(t, snap.updatedAt))
+    if (keys[keys.length - 1] !== k) {
+      keys.push(k)
+      labels.push(new Date(Math.min(t, snap.updatedAt)).toLocaleDateString('en-US', { weekday: 'short' }))
+    }
+    if (k === today) break
+  }
+  const tokens = keys.map(k => snap.days?.[k] ?? 0)
+  const pcts = snap.weekPct !== undefined ? apportion(tokens, Math.round(snap.weekPct)) : undefined
+  return keys.map((k, i) => ({
+    key: k,
+    label: labels[i] ?? '',
+    value: pcts ? `${pcts[i]}%` : fmtTokens(tokens[i] ?? 0),
+    isToday: k === today,
+  }))
+}
 
 // The 5-hour window's pace: where it lands by the reset at this rate, and how
 // much of the window has gone (for the bar's even-pace tick).
@@ -293,7 +340,7 @@ const refresh = async ($: EngineInterface): Promise<Snapshot> => {
     const scan = JSON.parse(r.stdout) as Scan
     snap = {
       rows: rowsOf(scan.models, scan.split), start: scan.start, resetsAt, weekPct, weekPctAt,
-      fiveHour, context, autoCompact,
+      fiveHour, context, autoCompact, days: scan.days,
       files: scan.files, updatedAt: await $.clock.now(),
     }
   } catch (err) {
@@ -409,11 +456,17 @@ export const register: Register = on => {
     const snap = await refresh($)
     if (snap.error) return { text: `Model share: scan failed (${snap.error})` }
     const shares = sharesOf(snap)
+    const reset = snap.resetsAt ? Date.parse(snap.resetsAt) : snap.start + WEEK_MS
+    const burn =
+      snap.weekPct !== undefined
+        ? burnOf(snap.weekPct, snap.start, reset, snap.weekPctAt ?? snap.updatedAt, snap.updatedAt)
+        : undefined
+    const perDay = daysOf(snap).map(d => `${d.label} ${d.value}`).join(' · ')
     const rows = snap.rows
       .map((x, i) => `${x.name.padEnd(14)} ${`${shares[i]}%`.padStart(4)}${x.split ? `   ${splitLine(x.split)}` : ''}`)
       .join('\n')
     return {
-      text: `${isPlaced ? 'Model share pane opened.' : 'Model share this week:'}${snap.weekPct !== undefined ? ` (${fmtPct(snap.weekPct)} of the weekly limit used)` : ''}\n${rows || 'No usage yet this week.'}`,
+      text: `${isPlaced ? 'Model share pane opened.' : 'Model share this week:'}${snap.weekPct !== undefined ? ` (${fmtPct(snap.weekPct)} of the weekly limit used)` : ''}\n${rows || 'No usage yet this week.'}${burn ? `\n${burn}` : ''}${perDay ? `\nPer day: ${perDay}` : ''}`,
     }
   })
 
@@ -439,6 +492,11 @@ export const register: Register = on => {
     const pace =
       snap.weekPct !== undefined ? paceOf(snap.weekPct, snap.start, reset, snap.updatedAt) : undefined
     const five = snap.fiveHour ? fiveHourPace(snap.fiveHour, snap.updatedAt) : undefined
+    const burn =
+      snap.weekPct !== undefined
+        ? burnOf(snap.weekPct, snap.start, reset, snap.weekPctAt ?? snap.updatedAt, snap.updatedAt)
+        : undefined
+    const days = daysOf(snap)
     const ctx = snap.context
     const clock = (ms: number) =>
       new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -460,7 +518,15 @@ export const register: Register = on => {
       )
 
     // One meter: label, bar, figure on a row; a dim status line under it.
-    const meter = (label: string, pct: number, segments: Segment[], tone: string, note: string, tick?: number) => (
+    const meter = (
+      label: string,
+      pct: number,
+      segments: Segment[],
+      tone: string,
+      note: string,
+      tick?: number,
+      extra?: ReturnType<typeof Text>,
+    ) => (
       <Box key={`meter-${label}`} flexDirection="column">
         <Box flexDirection="row" alignItems="center" gap={1}>
           <Box width={7} flexShrink={0}>
@@ -472,6 +538,25 @@ export const register: Register = on => {
           </Box>
         </Box>
         {note ? <Text dimColor wrap="truncate-end">{note}</Text> : null}
+        {extra ?? null}
+      </Box>
+    )
+
+    // Under the Weekly bar: the burn line, then each day of the window so far
+    // (weekday over its share), today in bold. Text only, no bars.
+    const weekExtra = (
+      <Box key="week-extra" flexDirection="column">
+        {burn ? <Text dimColor wrap="truncate-end">{burn}</Text> : null}
+        {days.length ? (
+          <Box flexDirection="row">
+            {days.map(d => (
+              <Box key={`day-${d.key}`} flexDirection="column" flexGrow={1} width={0} alignItems="center">
+                <Text dimColor>{d.label}</Text>
+                <Text bold={d.isToday} dimColor={!d.isToday}>{d.value}</Text>
+              </Box>
+            ))}
+          </Box>
+        ) : null}
       </Box>
     )
 
@@ -502,6 +587,7 @@ export const register: Register = on => {
                   TONE_HEX[pace?.tone ?? 'success'],
                   pace?.text ?? `resets in ${leftHm(reset - snap.updatedAt)}`,
                   pace ? pace.weekGone / 100 : undefined,
+                  weekExtra,
                 )
               : null}
             {snap.weekPctAt !== undefined || snap.fiveHour?.at !== undefined ? (

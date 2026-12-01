@@ -1,7 +1,7 @@
 {
   "name": "model-share",
-  "version": "1.0.1",
-  "description": "A Claude Code pane showing which models your weekly usage went to (e.g. Fable 37% · Sonnet 34% · Opus 29%), with your 5-hour and weekly limits, pace, and context usage.",
+  "version": "1.1.0",
+  "description": "A Claude Code pane showing which models your weekly usage went to (e.g. Fable 37% · Sonnet 34% · Opus 29%), with your 5-hour and weekly limits, pace, daily burn, and context usage.",
   "icon": "./.claude-plugin/icon.png",
   "author": {
     "name": "shubhamverma8991",
