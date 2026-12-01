@@ -391,45 +391,6 @@ const barSvg = (segments: Segment[], tick?: number) => {
   )
 }
 
-// A bar as flat pieces left to right, for surfaces drawn with Boxes: the
-// segments side by side, then the track (transparent, the Box's own), with the
-// even-pace tick (0..1) cut in as a narrow grey piece. Widths in percent.
-const TICK_PCT = 1
-// The thin bar's thickness in VS Code, in rows of padding.
-const THIN_ROWS = 0.3
-const pieces = (segments: Segment[], tick?: number): Segment[] => {
-  const ends: { at: number; color: string }[] = []
-  let x = 0
-  for (const seg of segments) {
-    const w = Math.min(100 - x, Math.max(0, seg.pct))
-    if (w > 0) ends.push({ at: (x += w), color: seg.color })
-  }
-  const colorAt = (pos: number) => ends.find(e => pos < e.at)?.color ?? 'transparent'
-  const cuts = new Set<number>([0, 100, ...ends.map(e => e.at)])
-  let t0 = -1
-  let t1 = -1
-  if (tick !== undefined) {
-    t0 = Math.min(100 - TICK_PCT, Math.max(0, tick * 100 - TICK_PCT / 2))
-    t1 = t0 + TICK_PCT
-    cuts.add(t0).add(t1)
-  }
-  const sorted = [...cuts].sort((p, q) => p - q)
-  const out: Segment[] = []
-  for (let i = 0; i + 1 < sorted.length; i++) {
-    const from = sorted[i] ?? 0
-    const to = sorted[i + 1] ?? 0
-    if (to - from <= 0) continue
-    const mid = (from + to) / 2
-    const color = mid >= t0 && mid < t1 ? TICK_COLOR : colorAt(mid)
-    const last = out[out.length - 1]
-    if (last && last.color === color) last.pct += to - from
-    else out.push({ pct: to - from, color })
-  }
-  // Whole percents (a surface takes no finer), adding up to 100.
-  const whole = apportion(out.map(p => p.pct), 100)
-  return out.map((p, i) => ({ ...p, pct: whole[i] ?? 0 })).filter(p => p.pct > 0)
-}
-
 // The running auto-refresh timer; a reload of the mod drops it and
 // session.start sets a new one.
 let timer: Timer | undefined
@@ -517,16 +478,17 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const table = $.ui.resolve(e)
     const { Box, Text, Button, Select } = table
-    // Thin SVG bars only in the desktop app: VS Code draws an Svg at full
-    // width, which breaks the label / bar / figure row apart.
-    const Svg = e.surface === 'desktop' && 'Svg' in table ? table.Svg : undefined
+    // Thin SVG bars where the surface draws Svg. VS Code draws an Svg as wide
+    // as the pane, so there the bar takes a line of its own under the label
+    // and figure; the desktop app keeps label, bar and figure on one row.
+    const Svg = 'Svg' in table && (e.surface === 'desktop' || e.surface === 'vscode') ? table.Svg : undefined
+    const barBelow = e.surface === 'vscode'
     // VS Code draws each spacing step much taller than the desktop app, and
     // rounds a fractional gap or height to nothing: no gaps there, and a
     // fraction of a row of padding above Weekly and Context instead (padding it
     // draws at fractions), as the desktop's gaps set the meters apart.
     const space = e.surface === 'vscode' ? 0 : 1
     const meterTop = e.surface === 'vscode' ? 0.4 : 0
-    const thin = e.surface === 'vscode'
     // A little room above and below the limits box: VS Code counts spacing in
     // whole rows, so a fraction of one; the desktop app's own scale elsewhere.
     const padY = e.surface === 'vscode' ? 0.3 : 1
@@ -556,16 +518,6 @@ export const register: Register = on => {
         <Box key={key} flexGrow={1} flexShrink={1} height={1} alignItems="center">
           <Svg alt={alt} source={barSvg(segments, tick)} height={BAR_PX} />
         </Box>
-      ) : thin ? (
-        // VS Code: a thin line like the desktop's (it draws an Svg at full width),
-        // as flat Boxes whose only height is a fraction of a row of padding.
-        <Box key={key} flexGrow={1} flexShrink={1} height={1} justifyContent="center">
-          <Box flexDirection="row" backgroundColor={TRACK}>
-            {pieces(segments, tick).map((piece, i) => (
-              <Box key={`${key}-${i}`} width={`${piece.pct}%`} paddingTop={THIN_ROWS} backgroundColor={piece.color} />
-            ))}
-          </Box>
-        </Box>
       ) : (
         <Box key={key} flexDirection="row" flexGrow={1} height={1} backgroundColor={TRACK}>
           {segments.map((seg, i) => (
@@ -591,11 +543,14 @@ export const register: Register = on => {
           <Box width={7} flexShrink={0}>
             <Text>{label}</Text>
           </Box>
-          {bar(`bar-${label}`, `${label} ${fmtPct(pct)} used`, segments, tick)}
+          {barBelow ? <Box flexGrow={1} /> : bar(`bar-${label}`, `${label} ${fmtPct(pct)} used`, segments, tick)}
           <Box width={4} flexShrink={0} justifyContent="flex-end">
             <Text bold color={tone}>{fmtPct(pct)}</Text>
           </Box>
         </Box>
+        {barBelow && Svg ? (
+          <Svg key={`bar-${label}`} alt={`${label} ${fmtPct(pct)} used`} source={barSvg(segments, tick)} height={BAR_PX} />
+        ) : null}
         {note ? <Text dimColor wrap="truncate-end">{note}</Text> : null}
         {extra ?? null}
       </Box>
