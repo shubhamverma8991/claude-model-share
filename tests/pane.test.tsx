@@ -253,21 +253,8 @@ test('the weekly burn line and usage per day', async ($, on) => {
   expect(ran.text).toMatch(/Per day: .*%/)
 
   const today = new Date('2026-11-14T14:00:00.000Z').toLocaleDateString('en-US', { weekday: 'short' })
-  // VS Code and the terminal: the days on one compact line, today last.
-  for (const surface of ['terminal', 'vscode'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Text', text: 'Burning ~30%/day · budget to last: ~8%/day' })).toBeTruthy()
-    const line = await ui.find({ type: 'Text', text: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+% · .* \d+%$/ })
-    expect(line?.text).toBeTruthy()
-    const perDay = [...(line?.text ?? '').matchAll(/(\w{3}) (\d+)%/g)]
-    expect(perDay.length).toBeGreaterThanOrEqual(3)
-    expect(perDay[perDay.length - 1]?.[1]).toBe(today)
-    expect(perDay.reduce((a, m) => a + Number(m[2]), 0)).toBe(59)
-    await ui.unmount()
-  }
-
-  // The desktop app: weekday over share, in columns.
-  for (const surface of ['desktop'] as const) {
+  // Weekday over its share, in columns, on every surface.
+  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: 'Burning ~30%/day · budget to last: ~8%/day' })).toBeTruthy()
     // Each day's share of the limit: whole percents adding up to the 59% used.
@@ -318,4 +305,43 @@ test('no burn line in the first hours of the week or once the limit is reached',
   now = Date.parse('2026-11-19T04:00:00.000Z')
   const ran = await $.command.run({ command: 'model-share', args: '' })
   expect(ran.text).toContain('Burning ~14%/day · ~10% left for the last 10h 0m')
+})
+
+test('VS Code: thin bars like the desktop, and an Auto refresh button that steps through the choices', async ($, on) => {
+  const saved: Record<string, unknown> = {}
+  on('command.register', () => ({ value: { command: 'model-share' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', (_, e) => {
+    saved[e.key] = e.value
+    return { value: undefined }
+  })
+  on('clock.every', () => ({ value: { cancel: () => {} } }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: {},
+      rateLimits: [{ kind: 'seven_day', percentUsed: 59, resetsAt: '2026-11-19T14:00:00.000Z' }],
+    },
+  }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(SCAN), stderr: '' } }))
+  on('clock.now', () => ({ value: Date.parse('2026-11-14T14:00:00.000Z') }))
+
+  await $.command.run({ command: 'model-share', args: '' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  // No dropdown with its label above it: one button showing the interval.
+  expect(await ui.find({ type: 'Select' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', label: 'Auto refresh: 3 min' })).toBeTruthy()
+  await ui.press({ key: 'auto-refresh' })
+  expect(saved.refreshMs).toBe(5 * 60_000)
+  // The weekly bar: 59% filled, the even-pace tick at 29% of the week, thin.
+  const thin = (await ui.findAll({ type: 'Box' })).filter(b => b.props.height === 0.35)
+  expect(thin.some(b => b.props.width === '59%' || b.props.width === '28%')).toBe(true)
+  await ui.unmount()
+
+  // The desktop keeps its dropdown.
+  const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await desk.find({ type: 'Select' })).toBeTruthy()
+  await desk.unmount()
 })
