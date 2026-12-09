@@ -348,15 +348,15 @@ test('this week against last week at the same point, overall and per model', asy
   stubWeek(on, { pct: () => 59, now: () => SAT, scan })
 
   const ran = await $.command.run({ command: 'model-share', args: '' })
-  expect(ran.text).toContain('vs this time last week: ▲88% (20.9M vs 11.1M tok; last week in full 30.0M)')
-  expect(ran.text).toMatch(/Opus 5\.5 +27% +▲41%/)
+  expect(ran.text).toContain('Compared with last week: +88% (20.9M tok now, 11.1M by this time last week; 30.0M in all of last week)')
+  expect(ran.text).toMatch(/Opus 5\.5 +27% +\+41%/)
 
   for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Text', text: 'vs this time last week' })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: '▲88%' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: 'Compared with last week' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: '+88%' })).toBeTruthy()
     // Per model: up on last week, new this week, and the same.
-    expect(await ui.find({ type: 'Text', text: '▲41%' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: '+41%' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: 'new' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: 'same' })).toBeTruthy()
     // Shares stay this week's own, adding up to 100.

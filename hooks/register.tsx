@@ -118,7 +118,7 @@ const byName = (models: Record<string, number> = {}): Record<string, number> => 
 }
 const sum = (o: Record<string, number> = {}) => Object.values(o).reduce((a, b) => a + b, 0)
 
-// This week against last week up to the same point: "▲18%", "▼12%", "same",
+// This week against last week up to the same point: "+18%", "-12%", "same",
 // or "new" when last week had none. Undefined when there's nothing to compare.
 type Change = { text: string; dir: 'up' | 'down' | 'same' | 'new' }
 const changeOf = (now: number, before: number | undefined): Change | undefined => {
@@ -126,8 +126,8 @@ const changeOf = (now: number, before: number | undefined): Change | undefined =
   if (before <= 0) return now > 0 ? { text: 'new', dir: 'new' } : undefined
   const pct = ((now - before) / before) * 100
   if (Math.abs(pct) < 1) return { text: 'same', dir: 'same' }
-  if (pct >= 1000) return { text: `▲${Math.round(now / before)}×`, dir: 'up' }
-  return pct > 0 ? { text: `▲${Math.round(pct)}%`, dir: 'up' } : { text: `▼${Math.round(-pct)}%`, dir: 'down' }
+  if (pct >= 1000) return { text: `${Math.round(now / before)}×`, dir: 'up' }
+  return pct > 0 ? { text: `+${Math.round(pct)}%`, dir: 'up' } : { text: `-${Math.round(-pct)}%`, dir: 'down' }
 }
 
 // The week so far against last week at the same point: overall, and per model
@@ -143,7 +143,7 @@ const versusOf = (snap: Snapshot) => {
     rows: snap.rows.map(r => changeOf(r.tokens, snap.lastSoFar?.[r.name] ?? 0)),
   }
 }
-const VERSUS = 'vs this time last week'
+const VERSUS = 'Compared with last week'
 // Up on last week reads amber, down green; same and new stay quiet.
 const CHANGE_HEX: Record<Change['dir'], string | undefined> = {
   up: TONE_HEX.warning, down: TONE_HEX.success, same: undefined, new: undefined,
@@ -158,8 +158,8 @@ const commandRow = (x: ModelRow, share: number | undefined, change: Change | und
 }
 const commandVersus = (vs: NonNullable<ReturnType<typeof versusOf>>, lastTotal: number | undefined) => {
   if (!vs.overall) return ''
-  const full = lastTotal ? '; last week in full ' + fmtTokens(lastTotal) : ''
-  return `\n${VERSUS}: ${vs.overall.text} (${fmtTokens(vs.total)} vs ${fmtTokens(vs.before)} tok${full})`
+  const full = lastTotal ? '; ' + fmtTokens(lastTotal) + ' in all of last week' : ''
+  return `\n${VERSUS}: ${vs.overall.text} (${fmtTokens(vs.total)} tok now, ${fmtTokens(vs.before)} by this time last week${full})`
 }
 
 const splitLine = (t: TokenSplit) =>
