@@ -121,29 +121,46 @@ const sum = (o: Record<string, number> = {}) => Object.values(o).reduce((a, b) =
 // This week against last week up to the same point: "▲18%", "▼12%", "same",
 // or "new" when last week had none. Undefined when there's nothing to compare.
 type Change = { text: string; dir: 'up' | 'down' | 'same' | 'new' }
-const changeOf = (now: number, then: number | undefined): Change | undefined => {
-  if (then === undefined) return undefined
-  if (then <= 0) return now > 0 ? { text: 'new', dir: 'new' } : undefined
-  const pct = ((now - then) / then) * 100
+const changeOf = (now: number, before: number | undefined): Change | undefined => {
+  if (before === undefined) return undefined
+  if (before <= 0) return now > 0 ? { text: 'new', dir: 'new' } : undefined
+  const pct = ((now - before) / before) * 100
   if (Math.abs(pct) < 1) return { text: 'same', dir: 'same' }
-  if (pct >= 1000) return { text: `▲${Math.round(now / then)}×`, dir: 'up' }
+  if (pct >= 1000) return { text: `▲${Math.round(now / before)}×`, dir: 'up' }
   return pct > 0 ? { text: `▲${Math.round(pct)}%`, dir: 'up' } : { text: `▼${Math.round(-pct)}%`, dir: 'down' }
 }
 
 // The week so far against last week at the same point: overall, and per model
 // row (in rows order). Nothing when last week had no usage to compare with.
 const versusOf = (snap: Snapshot) => {
-  const then = sum(snap.lastSoFar)
-  if (!snap.lastSoFar || then <= 0 || snap.rows.length === 0) return undefined
+  const before = sum(snap.lastSoFar)
+  if (!snap.lastSoFar || before <= 0 || snap.rows.length === 0) return undefined
   const total = snap.rows.reduce((a, r) => a + r.tokens, 0)
   return {
     total,
-    then,
-    overall: changeOf(total, then),
+    before,
+    overall: changeOf(total, before),
     rows: snap.rows.map(r => changeOf(r.tokens, snap.lastSoFar?.[r.name] ?? 0)),
   }
 }
 const VERSUS = 'vs this time last week'
+// Up on last week reads amber, down green; same and new stay quiet.
+const CHANGE_HEX: Record<Change['dir'], string | undefined> = {
+  up: TONE_HEX.warning, down: TONE_HEX.success, same: undefined, new: undefined,
+}
+
+// "/model-share" lines: a model's row, and the overall comparison.
+const commandRow = (x: ModelRow, share: number | undefined, change: Change | undefined, isVs: boolean) => {
+  const pct = String(share) + '%'
+  const vsCell = isVs ? '  ' + (change?.text ?? '').padStart(5) : ''
+  const splitCell = x.split ? '   ' + splitLine(x.split) : ''
+  return x.name.padEnd(14) + ' ' + pct.padStart(4) + vsCell + splitCell
+}
+const commandVersus = (vs: NonNullable<ReturnType<typeof versusOf>>, lastTotal: number | undefined) => {
+  if (!vs.overall) return ''
+  const full = lastTotal ? '; last week in full ' + fmtTokens(lastTotal) : ''
+  return `\n${VERSUS}: ${vs.overall.text} (${fmtTokens(vs.total)} vs ${fmtTokens(vs.before)} tok${full})`
+}
 
 const splitLine = (t: TokenSplit) =>
   `in ${fmtTokens(t.input)} · out ${fmtTokens(t.output)} · cached ${fmtTokens(t.cached)}`
@@ -507,15 +524,8 @@ export const register: Register = on => {
         : undefined
     const perDay = daysOf(snap).map(d => `${d.label} ${d.value}`).join(' · ')
     const vs = versusOf(snap)
-    const rows = snap.rows
-      .map(
-        (x, i) =>
-          `${x.name.padEnd(14)} ${`${shares[i]}%`.padStart(4)}${vs ? `  ${(vs.rows[i]?.text ?? '').padStart(5)}` : ''}${x.split ? `   ${splitLine(x.split)}` : ''}`,
-      )
-      .join('\n')
-    const versus = vs?.overall
-      ? `\n${VERSUS}: ${vs.overall.text} (${fmtTokens(vs.total)} vs ${fmtTokens(vs.then)} tok${snap.lastTotal ? `; last week in full ${fmtTokens(snap.lastTotal)}` : ''})`
-      : ''
+    const rows = snap.rows.map((x, i) => commandRow(x, shares[i], vs?.rows[i], vs !== undefined)).join('\n')
+    const versus = vs ? commandVersus(vs, snap.lastTotal) : ''
     return {
       text: `${isPlaced ? 'Model share pane opened.' : 'Model share this week:'}${snap.weekPct !== undefined ? ` (${fmtPct(snap.weekPct)} of the weekly limit used)` : ''}\n${rows || 'No usage yet this week.'}${versus}${burn ? `\n${burn}` : ''}${perDay ? `\nPer day: ${perDay}` : ''}`,
     }
@@ -703,7 +713,7 @@ export const register: Register = on => {
                 <Text dimColor>{VERSUS}</Text>
                 <Text
                   bold
-                  color={vs.overall.dir === 'up' ? TONE_HEX.warning : vs.overall.dir === 'down' ? TONE_HEX.success : undefined}
+                  color={CHANGE_HEX[vs.overall.dir]}
                   dimColor={vs.overall.dir === 'same' || vs.overall.dir === 'new'}
                 >
                   {vs.overall.text}
