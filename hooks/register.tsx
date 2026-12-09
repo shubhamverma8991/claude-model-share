@@ -54,13 +54,15 @@ const refreshEvery = atom({ plugin: 'model-share', key: 'refreshMs' } as const, 
 const showSplit = atom({ plugin: 'model-share', key: 'showSplit' } as const, false)
 
 const snapshot = atom({ plugin: 'model-share', key: 'snapshot' } as const, null, {
-  shape: 'snapshot-4',
+  shape: 'snapshot-5',
 })
 
 type Scan = {
   models: Record<string, number>
   split?: Record<string, TokenSplit>
   days?: Record<string, number>
+  last?: Record<string, number>
+  lastSoFar?: Record<string, number>
   files: number
   start: number
 }
@@ -107,6 +109,41 @@ const rowsOf = (models: Record<string, number>, split: Record<string, TokenSplit
     .map(([name, tokens]) => ({ name, tokens, pct: (tokens / total) * 100, split: splits[name] }))
     .sort((a, b) => b.pct - a.pct)
 }
+
+// Weighted tokens per display name, ids merged as in rowsOf.
+const byName = (models: Record<string, number> = {}): Record<string, number> => {
+  const out: Record<string, number> = {}
+  for (const [id, n] of Object.entries(models)) out[pretty(id)] = (out[pretty(id)] ?? 0) + n
+  return out
+}
+const sum = (o: Record<string, number> = {}) => Object.values(o).reduce((a, b) => a + b, 0)
+
+// This week against last week up to the same point: "▲18%", "▼12%", "same",
+// or "new" when last week had none. Undefined when there's nothing to compare.
+type Change = { text: string; dir: 'up' | 'down' | 'same' | 'new' }
+const changeOf = (now: number, then: number | undefined): Change | undefined => {
+  if (then === undefined) return undefined
+  if (then <= 0) return now > 0 ? { text: 'new', dir: 'new' } : undefined
+  const pct = ((now - then) / then) * 100
+  if (Math.abs(pct) < 1) return { text: 'same', dir: 'same' }
+  if (pct >= 1000) return { text: `▲${Math.round(now / then)}×`, dir: 'up' }
+  return pct > 0 ? { text: `▲${Math.round(pct)}%`, dir: 'up' } : { text: `▼${Math.round(-pct)}%`, dir: 'down' }
+}
+
+// The week so far against last week at the same point: overall, and per model
+// row (in rows order). Nothing when last week had no usage to compare with.
+const versusOf = (snap: Snapshot) => {
+  const then = sum(snap.lastSoFar)
+  if (!snap.lastSoFar || then <= 0 || snap.rows.length === 0) return undefined
+  const total = snap.rows.reduce((a, r) => a + r.tokens, 0)
+  return {
+    total,
+    then,
+    overall: changeOf(total, then),
+    rows: snap.rows.map(r => changeOf(r.tokens, snap.lastSoFar?.[r.name] ?? 0)),
+  }
+}
+const VERSUS = 'vs this time last week'
 
 const splitLine = (t: TokenSplit) =>
   `in ${fmtTokens(t.input)} · out ${fmtTokens(t.output)} · cached ${fmtTokens(t.cached)}`
@@ -346,6 +383,8 @@ const refresh = async ($: EngineInterface): Promise<Snapshot> => {
     snap = {
       rows: rowsOf(scan.models, scan.split), start: scan.start, resetsAt, weekPct, weekPctAt,
       fiveHour, context, autoCompact, days: scan.days,
+      lastSoFar: scan.lastSoFar ? byName(scan.lastSoFar) : undefined,
+      lastTotal: scan.last ? sum(scan.last) : undefined,
       files: scan.files, updatedAt: await $.clock.now(),
     }
   } catch (err) {
@@ -467,11 +506,18 @@ export const register: Register = on => {
         ? burnOf(snap.weekPct, snap.start, reset, snap.weekPctAt ?? snap.updatedAt, snap.updatedAt)
         : undefined
     const perDay = daysOf(snap).map(d => `${d.label} ${d.value}`).join(' · ')
+    const vs = versusOf(snap)
     const rows = snap.rows
-      .map((x, i) => `${x.name.padEnd(14)} ${`${shares[i]}%`.padStart(4)}${x.split ? `   ${splitLine(x.split)}` : ''}`)
+      .map(
+        (x, i) =>
+          `${x.name.padEnd(14)} ${`${shares[i]}%`.padStart(4)}${vs ? `  ${(vs.rows[i]?.text ?? '').padStart(5)}` : ''}${x.split ? `   ${splitLine(x.split)}` : ''}`,
+      )
       .join('\n')
+    const versus = vs?.overall
+      ? `\n${VERSUS}: ${vs.overall.text} (${fmtTokens(vs.total)} vs ${fmtTokens(vs.then)} tok${snap.lastTotal ? `; last week in full ${fmtTokens(snap.lastTotal)}` : ''})`
+      : ''
     return {
-      text: `${isPlaced ? 'Model share pane opened.' : 'Model share this week:'}${snap.weekPct !== undefined ? ` (${fmtPct(snap.weekPct)} of the weekly limit used)` : ''}\n${rows || 'No usage yet this week.'}${burn ? `\n${burn}` : ''}${perDay ? `\nPer day: ${perDay}` : ''}`,
+      text: `${isPlaced ? 'Model share pane opened.' : 'Model share this week:'}${snap.weekPct !== undefined ? ` (${fmtPct(snap.weekPct)} of the weekly limit used)` : ''}\n${rows || 'No usage yet this week.'}${versus}${burn ? `\n${burn}` : ''}${perDay ? `\nPer day: ${perDay}` : ''}`,
     }
   })
 
@@ -508,6 +554,7 @@ export const register: Register = on => {
         ? burnOf(snap.weekPct, snap.start, reset, snap.weekPctAt ?? snap.updatedAt, snap.updatedAt)
         : undefined
     const days = daysOf(snap)
+    const vs = versusOf(snap)
     const ctx = snap.context
     const clock = (ms: number) =>
       new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -649,7 +696,21 @@ export const register: Register = on => {
           ) : snap.rows.length === 0 ? (
             <Text dimColor>No Claude Code usage yet this week.</Text>
           ) : (
-            snap.rows.map((r, i) => (
+            <Box key="models" flexDirection="column">
+            {vs?.overall ? (
+              // The whole week so far against last week at the same point.
+              <Box key="versus" flexDirection="row" justifyContent="space-between">
+                <Text dimColor>{VERSUS}</Text>
+                <Text
+                  bold
+                  color={vs.overall.dir === 'up' ? TONE_HEX.warning : vs.overall.dir === 'down' ? TONE_HEX.success : undefined}
+                  dimColor={vs.overall.dir === 'same' || vs.overall.dir === 'new'}
+                >
+                  {vs.overall.text}
+                </Text>
+              </Box>
+            ) : null}
+            {snap.rows.map((r, i) => (
               <Box key={`row-${r.name}`} flexDirection="column">
                 <Box flexDirection="row" justifyContent="space-between">
                   <Box flexDirection="row" gap={1}>
@@ -658,6 +719,11 @@ export const register: Register = on => {
                   </Box>
                   <Box flexDirection="row" gap={2}>
                     <Text dimColor>{fmtTokens(r.tokens)} tok</Text>
+                    {vs ? (
+                      <Box width={5} flexShrink={0} justifyContent="flex-end">
+                        <Text dimColor>{vs.rows[i]?.text ?? ''}</Text>
+                      </Box>
+                    ) : null}
                     <Text bold>{shares[i]}%</Text>
                   </Box>
                 </Box>
@@ -667,7 +733,8 @@ export const register: Register = on => {
                   </Box>
                 ) : null}
               </Box>
-            ))
+            ))}
+            </Box>
           )}
         </Box>
 
