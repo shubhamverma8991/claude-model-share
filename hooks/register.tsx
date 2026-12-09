@@ -616,11 +616,24 @@ export const register: Register = on => {
       </Box>
     )
 
+    // The whole week so far against last week at the same point: under the
+    // Weekly bar when there is one, else atop the models box.
+    const versusLine = vs?.overall ? (
+      <Box key="versus" flexDirection="row" justifyContent="space-between">
+        <Text dimColor>{VERSUS}</Text>
+        <Text bold color={CHANGE_HEX[vs.overall.dir]} dimColor={vs.overall.dir === 'same' || vs.overall.dir === 'new'}>
+          {vs.overall.text}
+        </Text>
+      </Box>
+    ) : null
+    const isVersusInWeek = snap.weekPct !== undefined
+
     // Under the Weekly bar: the burn line, then each day of the window so far
     // (weekday over its share), today in bold. Text only, no bars.
     const weekExtra = (
       <Box key="week-extra" flexDirection="column">
         {burn ? <Text dimColor wrap="truncate-end">{burn}</Text> : null}
+        {versusLine}
         {days.length ? (
           <Box flexDirection="row">
             {days.map(d => (
@@ -707,19 +720,7 @@ export const register: Register = on => {
             <Text dimColor>No Claude Code usage yet this week.</Text>
           ) : (
             <Box key="models" flexDirection="column">
-            {vs?.overall ? (
-              // The whole week so far against last week at the same point.
-              <Box key="versus" flexDirection="row" justifyContent="space-between">
-                <Text dimColor>{VERSUS}</Text>
-                <Text
-                  bold
-                  color={CHANGE_HEX[vs.overall.dir]}
-                  dimColor={vs.overall.dir === 'same' || vs.overall.dir === 'new'}
-                >
-                  {vs.overall.text}
-                </Text>
-              </Box>
-            ) : null}
+            {isVersusInWeek ? null : versusLine}
             {snap.rows.map((r, i) => (
               <Box key={`row-${r.name}`} flexDirection="column">
                 <Box flexDirection="row" justifyContent="space-between">
