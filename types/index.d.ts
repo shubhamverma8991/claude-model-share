@@ -33,6 +33,10 @@ export type Snapshot = {
   context?: ContextUse
   /** Weighted tokens per local calendar day ("YYYY-MM-DD") in the window. */
   days?: Record<string, number>
+  /** Last week up to the same point as now, weighted tokens per model name. */
+  lastSoFar?: Record<string, number>
+  /** Last week in full, weighted tokens across every model. */
+  lastTotal?: number
   /** Claude Code's Auto-compact setting, when /config has the row. */
   autoCompact?: boolean
   files: number
