@@ -1,12 +1,12 @@
 # Privacy policy
 
-_Last updated: December 1, 2026_
+_Last updated: December 9, 2026_
 
 model-share is a Claude Code mod that runs entirely on your own computer. It collects no data about you, and it sends nothing anywhere.
 
 ## What it reads
 
-- **Your Claude Code session files**, under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`). These files contain your conversations with Claude. The mod's script reads only the records of Claude's replies, and from each one uses only the model name, the token counts, the timestamp and the reply's ID (to count each reply once). It does not keep, display or pass on any message text. It adds up tokens per model and per day.
+- **Your Claude Code session files**, under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`). These files contain your conversations with Claude. The mod's script reads only the records of Claude's replies, and from each one uses only the model name, the token counts, the timestamp and the reply's ID (to count each reply once). It does not keep, display or pass on any message text. It adds up tokens per model and per day, for this week and the week before (to compare the two).
 - **Your 5-hour and weekly limit figures and reset times**, and **this session's context usage** (estimated locally by Claude Code, with no API call), which Claude Code itself provides.
 - **Claude Code's Auto-compact setting**, to show whether it's on.
 
