@@ -5,7 +5,7 @@ A [Claude Code](https://claude.com/claude-code) mod that shows **which models yo
 Think of your week like distance driven: if you've driven 10 km, how much of it was by car, bike or truck? Here, everything you used this week is 100%, and each model gets its share.
 
 <p align="center">
-  <img src="assets/pane.gif?v=1.1" alt="The Model share pane refreshing: 5-hour limit at 17% (hits 100% in about 1h 15m), weekly limit at 66%, burning about 24% a day with about 8% a day left to last until the reset (Thursday 3%, Friday 24%, Saturday 27%, Sunday 12%), context at 44% split into messages, tools and other, and this week's usage split Opus 5.5 44%, Fable 5.2 29%, Sonnet 5.5 27%" width="480">
+  <img src="assets/pane.gif?v=1.2" alt="The Model share pane refreshing: 5-hour limit at 17% (hits 100% in about 1h 15m), weekly limit at 66%, burning about 24% a day with about 8% a day left to last until the reset (Thursday 3%, Friday 24%, Saturday 27%, Sunday 12%), context at 44% split into messages, tools and other, and this week's usage, 14% more than at this time last week, split Opus 5.5 44% (up 44%), Fable 5.2 29% (up 9%), Sonnet 5.5 27% (down 12%)" width="480">
 </p>
 
 ```
@@ -23,6 +23,7 @@ Think of your week like distance driven: if you've driven 10 km, how much of it 
 - **Usage per day** — each day of the window so far, with its share of the weekly limit (e.g. Thu 3% · Fri 24% · Sat 27% · Sun 12%, adding up to the 66% used), today in bold.
 - **Your weekly window** — when it started and when it resets (it follows your plan's 7-day reset, e.g. Thursday 7:30 PM to Thursday 7:30 PM), and resets with it.
 - **Share per model** — each model's share of everything you used this week (adding up to 100%), with its token count.
+- **This week vs last week** — the week so far against last week at the same point in it, overall (e.g. ▲14% vs this time last week) and per model (▲38%, ▼12%, or *new* for a model you didn't use by then last week). Comparing at the same point keeps it fair mid-week. `/model-share` also prints last week's full total.
 - **Input / output split** — press **In / out** to see each model's input, output and cached tokens (e.g. `in 2.2M · out 386k · cached 79.6M`), handy for spotting which model writes the most.
 - **Status line** — a one-line summary under the prompt: `This week (59% used): Fable 37% · Sonnet 34% · Opus 29%`.
 
