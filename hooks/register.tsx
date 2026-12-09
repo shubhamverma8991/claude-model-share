@@ -144,6 +144,10 @@ const versusOf = (snap: Snapshot) => {
   }
 }
 const VERSUS = 'Compared with last week'
+// The models table's column widths, in cells.
+const TOKENS_W = 6
+const VERSUS_W = 10
+const SHARE_W = 5
 // Up on last week reads amber, down green; same and new stay quiet.
 const CHANGE_HEX: Record<Change['dir'], string | undefined> = {
   up: TONE_HEX.warning, down: TONE_HEX.success, same: undefined, new: undefined,
@@ -616,6 +620,14 @@ export const register: Register = on => {
       </Box>
     )
 
+    // A right-aligned cell of the models table, so figures line up under
+    // their column names.
+    const cell = (key: string, width: number, child: ReturnType<typeof Text>) => (
+      <Box key={key} width={width} flexShrink={0} justifyContent="flex-end">
+        {child}
+      </Box>
+    )
+
     // The whole week so far against last week at the same point: under the
     // Weekly bar when there is one, else atop the models box.
     const versusLine = vs?.overall ? (
@@ -721,6 +733,15 @@ export const register: Register = on => {
           ) : (
             <Box key="models" flexDirection="column">
             {isVersusInWeek ? null : versusLine}
+            {/* Column names, so each figure says what it is. */}
+            <Box key="columns" flexDirection="row" justifyContent="space-between">
+              <Text dimColor>Model</Text>
+              <Box flexDirection="row" gap={1}>
+                {cell('col-tokens', TOKENS_W, <Text dimColor>Tokens</Text>)}
+                {vs ? cell('col-versus', VERSUS_W, <Text dimColor>vs last wk</Text>) : null}
+                {cell('col-share', SHARE_W, <Text dimColor>Share</Text>)}
+              </Box>
+            </Box>
             {snap.rows.map((r, i) => (
               <Box key={`row-${r.name}`} flexDirection="column">
                 <Box flexDirection="row" justifyContent="space-between">
@@ -728,14 +749,10 @@ export const register: Register = on => {
                     <Text color={colorOf(r.name)}>■</Text>
                     <Text color={colorOf(r.name)} bold>{r.name}</Text>
                   </Box>
-                  <Box flexDirection="row" gap={2}>
-                    <Text dimColor>{fmtTokens(r.tokens)} tok</Text>
-                    {vs ? (
-                      <Box width={5} flexShrink={0} justifyContent="flex-end">
-                        <Text dimColor>{vs.rows[i]?.text ?? ''}</Text>
-                      </Box>
-                    ) : null}
-                    <Text bold>{shares[i]}%</Text>
+                  <Box flexDirection="row" gap={1}>
+                    {cell(`tokens-${r.name}`, TOKENS_W, <Text dimColor>{fmtTokens(r.tokens)}</Text>)}
+                    {vs ? cell(`versus-${r.name}`, VERSUS_W, <Text dimColor>{vs.rows[i]?.text ?? ''}</Text>) : null}
+                    {cell(`share-${r.name}`, SHARE_W, <Text bold>{shares[i]}%</Text>)}
                   </Box>
                 </Box>
                 {isSplit && r.split ? (

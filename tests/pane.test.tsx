@@ -355,6 +355,10 @@ test('this week against last week at the same point, overall and per model', asy
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: 'Compared with last week' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: '+88%' })).toBeTruthy()
+    // Named columns over the figures.
+    for (const name of ['Model', 'Tokens', 'vs last wk', 'Share']) {
+      expect(await ui.find({ type: 'Text', text: name })).toBeTruthy()
+    }
     // Per model: up on last week, new this week, and the same.
     expect(await ui.find({ type: 'Text', text: '+41%' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: 'new' })).toBeTruthy()
