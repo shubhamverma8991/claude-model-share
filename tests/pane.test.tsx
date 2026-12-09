@@ -336,3 +336,42 @@ test('VS Code: thin bars like the desktop, and an Auto refresh button that steps
   expect(await desk.find({ type: 'Select' })).toBeTruthy()
   await desk.unmount()
 })
+
+test('this week against last week at the same point, overall and per model', async ($, on) => {
+  // This week: Opus 5.6M, Fable 8.1M, Sonnet 7.1M (20.9M). Last week by now:
+  // Opus 4M, Sonnet 7.1M, no Fable (11.1M), and 30M in the whole week.
+  const scan = {
+    ...SCAN,
+    lastSoFar: { 'claude-opus-5-5': 3_000_000, 'claude-opus-5-5[1m]': 1_000_000, 'claude-sonnet-5-5': 7_094_939.8 },
+    last: { 'claude-opus-5-5': 12_000_000, 'claude-sonnet-5-5': 18_000_000 },
+  }
+  stubWeek(on, { pct: () => 59, now: () => SAT, scan })
+
+  const ran = await $.command.run({ command: 'model-share', args: '' })
+  expect(ran.text).toContain('vs this time last week: ▲88% (20.9M vs 11.1M tok; last week in full 30.0M)')
+  expect(ran.text).toMatch(/Opus 5\.5 +27% +▲41%/)
+
+  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: 'vs this time last week' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: '▲88%' })).toBeTruthy()
+    // Per model: up on last week, new this week, and the same.
+    expect(await ui.find({ type: 'Text', text: '▲41%' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: 'new' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: 'same' })).toBeTruthy()
+    // Shares stay this week's own, adding up to 100.
+    const shares = (await ui.findAll({ type: 'Text', text: /^\d+%$/ })).map(t => Number(t.text.slice(0, -1))).slice(-3)
+    expect(shares).toEqual([39, 34, 27])
+    await ui.unmount()
+  }
+})
+
+test('nothing to compare when last week had no usage', async ($, on) => {
+  stubWeek(on, { pct: () => 59, now: () => SAT, scan: { ...SCAN, lastSoFar: {}, last: {} } })
+  const ran = await $.command.run({ command: 'model-share', args: '' })
+  expect(ran.text).not.toContain('last week')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /last week/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: 'new' })).toBeFalsy()
+  await ui.unmount()
+})
