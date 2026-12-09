@@ -23,7 +23,7 @@ Think of your week like distance driven: if you've driven 10 km, how much of it 
 - **Usage per day** — each day of the window so far, with its share of the weekly limit (e.g. Thu 3% · Fri 24% · Sat 27% · Sun 12%, adding up to the 66% used), today in bold.
 - **Your weekly window** — when it started and when it resets (it follows your plan's 7-day reset, e.g. Thursday 7:30 PM to Thursday 7:30 PM), and resets with it.
 - **Share per model** — each model's share of everything you used this week (adding up to 100%), with its token count.
-- **Compared with last week** — how much more or less you've used than by this time last week, overall under the weekly bar (e.g. +14%) and per model next to its share (+38%, -12%, or *new* for a model you hadn't used by then last week). It compares with the same point of last week, so it's fair mid-week. `/model-share` also shows last week's total.
+- **Compared with last week** — how much more or less you've used than by this time last week, overall under the weekly bar (e.g. +14%) and per model in a *vs last wk* column (+38%, -12%, or *new* for a model you hadn't used by then last week). It compares with the same point of last week, so it's fair mid-week. `/model-share` also shows last week's total.
 - **Input / output split** — press **In / out** to see each model's input, output and cached tokens (e.g. `in 2.2M · out 386k · cached 79.6M`), handy for spotting which model writes the most.
 - **Status line** — a one-line summary under the prompt: `This week (59% used): Fable 37% · Sonnet 34% · Opus 29%`.
 
