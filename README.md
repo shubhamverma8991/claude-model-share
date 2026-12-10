@@ -24,6 +24,7 @@ Think of your week like distance driven: if you've driven 10 km, how much of it 
 - **Your weekly window** — when it started and when it resets (it follows your plan's 7-day reset, e.g. Thursday 7:30 PM to Thursday 7:30 PM), and resets with it.
 - **Share per model** — each model's share of everything you used this week (adding up to 100%), with its token count.
 - **Compared with last week** — how much more or less you've used than by this time last week, overall under the weekly bar (e.g. +14%) and per model in a *vs last wk* column (+38%, -12%, or *new* for a model you hadn't used by then last week). It compares with the same point of last week, so it's fair mid-week. `/model-share` also shows last week's total.
+- **API cost estimate** — roughly what your usage would cost if you paid per use with an API key, at Anthropic's published per-token prices: this session (and what the last reply added), today, this week, and per model. It's **not a charge**: on a Pro or Max plan you aren't billed per token, and your plan is limited by the 5-hour and weekly bars instead. It's a way to see how much work your plan is doing for you, and which models it goes to.
 - **Input / output split** — press **In / out** to see each model's input, output and cached tokens (e.g. `in 2.2M · out 386k · cached 79.6M`), handy for spotting which model writes the most.
 - **Status line** — a one-line summary under the prompt: `This week (59% used): Fable 37% · Sonnet 34% · Opus 29%`.
 
@@ -80,6 +81,7 @@ Claude Code saves each session as a file under `~/.claude/projects/` (or `$CLAUD
 
 - **No tokens used.** Refreshing only reads local files; it never calls a model.
 - **Fast.** A recount takes a fraction of a second.
+- **Cost estimate.** This session's figure is Claude Code's own (the one `/cost` shows). Today, this week and per model come from the same token counts priced in `hooks/scan.py`, with a price table built in (input, output, 5-minute and 1-hour cache writes, cache reads, fast mode, web searches), so it needs no network.
 
 ## Privacy and what the mod does on your computer
 
@@ -91,7 +93,7 @@ python3 -I <plugin folder>/hooks/scan.py <week start>
 
 `hooks/scan.py` is the script in this repository. Its only argument is the start of your weekly window (a number, or `auto`), and it runs in Python's isolated mode (`-I`). The mod starts it when a session opens, after each Claude reply, when your weekly limit figure changes, on **Refresh**, and on the auto-refresh timer. It never runs any other program and never runs code it downloads.
 
-**What it reads.** Your Claude Code session files under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`). These files hold your conversations. The script reads only the records of Claude's replies, and from each one keeps only the model name, the four token counts, the timestamp and the reply's ID (to count each reply once). It never keeps, prints or passes on message text. It prints one small JSON result: total tokens per model, total tokens per day, and the number of files read. The mod also reads your 5-hour and weekly limit figures, and this session's context usage (from Claude Code's local estimate, with no API call), from Claude Code.
+**What it reads.** Your Claude Code session files under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`). These files hold your conversations. The script reads only the records of Claude's replies, and from each one keeps only the model name, the token counts (with the cache-write split, speed, region and web search count that set the price), the timestamp and the reply's ID (to count each reply once). It never keeps, prints or passes on message text. It prints one small JSON result: total tokens and estimated API cost per model, totals per day, and the number of files read. The mod also reads your 5-hour and weekly limit figures, this session's context usage (from Claude Code's local estimate, with no API call) and this session's cost estimate, from Claude Code.
 
 **What it changes.** Only when you press its buttons: **Compact** runs Claude Code's own compaction (as `/compact` does), and **Auto compact** flips Claude Code's Auto-compact setting (as `/config` does). Nothing else.
 
@@ -105,7 +107,7 @@ python3 -I <plugin folder>/hooks/scan.py <week start>
 | --- | --- |
 | `session.start` | Registers `/model-share`, opens the pane, starts the auto-refresh timer, counts once. |
 | `session.measure` | Recounts when your weekly limit figure changes. |
-| `turn.complete` | Recounts after each reply. The reply passes through unchanged. |
+| `turn.complete` | Recounts after each reply, and notes what the reply added to the session's cost estimate. The reply passes through unchanged. |
 | `command.run` (only `/model-share`) | Answers its own command: opens the pane, or sets the auto-refresh interval. Other commands pass through untouched. |
 | `ui.render` (only its own pane) | Draws the Model share pane. |
 
@@ -114,6 +116,7 @@ python3 -I <plugin folder>/hooks/scan.py <week start>
 - **Claude Code only.** Chats on claude.ai, the Claude apps, or Claude Code on other computers live on Anthropic's servers and aren't counted.
 - **Shares are of tokens, not of the limit.** Different models may use up your limit at different rates per token; Claude Code doesn't report the split by model. Cache reads count at 1/10 of a token, since they cost far less.
 - **The limit % needs a plan with a weekly limit.** Without one, the pane shows the shares alone and the week runs Thursday 7:30 PM to Thursday 7:30 PM local time.
+- **The cost is an estimate.** It uses Anthropic's list prices for the Claude API (first party) and leaves out models it has no price for, discounts, Batch pricing and cloud providers' own prices. It isn't what your plan costs or bills.
 - Some clients (like the VS Code extension) don't receive the limit figures; the pane then shows the last ones any of your sessions saw, marked "Limits as of …".
 
 ## Develop
