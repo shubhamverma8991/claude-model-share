@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { ContextUse, CostEstimate, FiveHour, ModelRow, Snapshot, TokenSplit } from '../types'
+import type { ContextUse, FiveHour, ModelRow, Snapshot, TokenSplit } from '../types'
 
 // Share of tokens per model across every Claude Code session on this computer,
 // for the current weekly limit window, shown in a pane and the status line.
@@ -177,11 +177,12 @@ const commandVersus = (vs: NonNullable<ReturnType<typeof versusOf>>, lastTotal: 
 }
 
 // Dollars, short: "$1.2k", "$142", "$18.40", "$0.03", "<$0.01".
-const fmtUsd = (n: number) =>
-  n >= 1000 ? `$${(n / 1000).toFixed(1)}k`
-    : n >= 100 ? `$${Math.round(n)}`
-      : n >= 0.01 ? `$${n.toFixed(2)}`
-        : n > 0 ? '<$0.01' : '$0'
+const fmtUsd = (n: number) => {
+  if (n >= 1000) return `$${(n / 1000).toFixed(1)}k`
+  if (n >= 100) return `$${Math.round(n)}`
+  if (n >= 0.01) return `$${n.toFixed(2)}`
+  return n > 0 ? '<$0.01' : '$0'
+}
 
 const COST_TITLE = 'API cost estimate'
 // In plain words: what the figures are, and that they aren't a bill.
@@ -191,10 +192,8 @@ const COST_NOTE = "Not a charge. It's roughly what this would cost if paid per u
 const commandCost = (snap: Snapshot) => {
   const c = snap.cost
   if (!c) return ''
-  const session =
-    c.session !== undefined
-      ? `This session ${fmtUsd(c.session)}${c.lastReply !== undefined ? ` (+${fmtUsd(c.lastReply)} last reply)` : ''} · `
-      : ''
+  const reply = c.lastReply === undefined ? '' : ' (+' + fmtUsd(c.lastReply) + ' last reply)'
+  const session = c.session === undefined ? '' : 'This session ' + fmtUsd(c.session) + reply + ' · '
   const models = snap.rows.filter(r => r.cost).map(r => `${r.name} ${fmtUsd(r.cost ?? 0)}`).join(' · ')
   return `\n${COST_TITLE}: ${session}Today ${fmtUsd(c.today)} · This week ${fmtUsd(c.week)}` +
     (models ? `\n  ${models}` : '') + `\n  ${COST_NOTE}`
@@ -374,79 +373,108 @@ const toggleAutoCompact = async ($: EngineInterface) => {
 let costAtLastReply: number | undefined
 let lastReplyCost: number | undefined
 
+// What Claude Code reports for this session: the limits, the context and
+// the cost so far. After a reply of this session's own, notes what it cost.
+type Measured = {
+  start: number | 'auto'
+  resetsAt?: string
+  weekPct?: number
+  fiveHour?: FiveHour
+  context?: ContextUse
+  sessionCost?: number
+}
+const measure = async ($: EngineInterface, isReplyEnd: boolean): Promise<Measured> => {
+  const m: Measured = { start: 'auto' }
+  try {
+    const usage = await $.session.usage({ breakdown: 'summary' })
+    m.context = contextOf(usage)
+    if (usage.cost && Number.isFinite(usage.cost.usd)) m.sessionCost = noteReplyCost(usage.cost.usd, isReplyEnd)
+    const five = usage.rateLimits.find(r => r.kind === 'five_hour')
+    if (five && Number.isFinite(five.percentUsed)) m.fiveHour = { pct: five.percentUsed, resetsAt: five.resetsAt }
+    const week = usage.rateLimits.find(r => r.kind === 'seven_day')
+    m.weekPct = week?.percentUsed
+    const end = week?.resetsAt ? Date.parse(week.resetsAt) : NaN
+    if (!Number.isNaN(end)) {
+      m.start = end - WEEK_MS
+      m.resetsAt = week?.resetsAt
+    }
+  } catch {}
+  return m
+}
+
+// Keeps the session's cost at the end of each of its replies, and what the
+// last reply added. Returns the cost so far.
+const noteReplyCost = (usd: number, isReplyEnd: boolean) => {
+  if (isReplyEnd && costAtLastReply !== undefined) lastReplyCost = Math.max(0, usd - costAtLastReply)
+  if (isReplyEnd || costAtLastReply === undefined) costAtLastReply = usd
+  return usd
+}
+
+const readAutoCompact = async ($: EngineInterface) => {
+  try {
+    const row = (await $.config.list()).find(r => r.key === 'autoCompact')
+    return typeof row?.value === 'boolean' ? row.value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Some clients (the VS Code extension) don't get the limit's percentage.
+// Remember the last one any session saw for this window, and fall back to it.
+const withSavedWeek = async ($: EngineInterface, m: Measured, now: number) => {
+  if (m.weekPct !== undefined) {
+    await $.store.set(LIMIT_KEY, { weekPct: m.weekPct, resetsAt: m.resetsAt, at: now } satisfies SavedLimit)
+    return undefined
+  }
+  const saved = (await $.store.get(LIMIT_KEY)) as SavedLimit | undefined
+  const savedEnd = saved?.resetsAt ? Date.parse(saved.resetsAt) : NaN
+  const isSameWindow = m.resetsAt ? saved?.resetsAt === m.resetsAt : savedEnd > now
+  if (!saved || !isSameWindow) return undefined
+  m.weekPct = saved.weekPct
+  if (!m.resetsAt && saved.resetsAt) {
+    m.resetsAt = saved.resetsAt
+    m.start = savedEnd - WEEK_MS
+  }
+  return saved.at
+}
+
+// The 5-hour figure, like the weekly one, doesn't reach every client:
+// remember the last one any session saw, while its window is still open.
+const withSavedFive = async ($: EngineInterface, m: Measured, now: number) => {
+  if (m.fiveHour) {
+    await $.store.set(FIVE_KEY, { pct: m.fiveHour.pct, resetsAt: m.fiveHour.resetsAt, at: now } satisfies SavedFive)
+    return
+  }
+  const saved = (await $.store.get(FIVE_KEY)) as SavedFive | undefined
+  const end = saved?.resetsAt ? Date.parse(saved.resetsAt) : NaN
+  if (saved && Number.isFinite(saved.pct) && end > now) {
+    m.fiveHour = { pct: saved.pct, resetsAt: saved.resetsAt, at: saved.at }
+  }
+}
+
+// Runs the scanner for the window starting at `start`.
+const runScan = async ($: EngineInterface, start: number | 'auto'): Promise<Scan> => {
+  const r = await $.process.run(
+    ['python3', '-I', `${$.plugin.root}/hooks/scan.py`, String(start)],
+    { timeoutMs: 60_000 },
+  )
+  if (r.exitCode !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `scan exited ${r.exitCode}`)
+  return JSON.parse(r.stdout) as Scan
+}
+
 // Recount from the session files and publish the result. After a reply of
 // this session's own, also note what that reply cost.
 const refresh = async ($: EngineInterface, isReplyEnd = false): Promise<Snapshot> => {
-  let start: number | 'auto' = 'auto'
-  let resetsAt: string | undefined
-  let weekPct: number | undefined
-  let fiveHour: FiveHour | undefined
-  let context: ContextUse | undefined
-  let autoCompact: boolean | undefined
-  let sessionCost: number | undefined
-  try {
-    const usage = await $.session.usage({ breakdown: 'summary' })
-    context = contextOf(usage)
-    if (usage.cost && Number.isFinite(usage.cost.usd)) {
-      sessionCost = usage.cost.usd
-      if (isReplyEnd && costAtLastReply !== undefined) lastReplyCost = Math.max(0, sessionCost - costAtLastReply)
-      if (isReplyEnd || costAtLastReply === undefined) costAtLastReply = sessionCost
-    }
-    const five = usage.rateLimits.find(r => r.kind === 'five_hour')
-    if (five && Number.isFinite(five.percentUsed)) fiveHour = { pct: five.percentUsed, resetsAt: five.resetsAt }
-    const week = usage.rateLimits.find(r => r.kind === 'seven_day')
-    weekPct = week?.percentUsed
-    const end = week?.resetsAt ? Date.parse(week.resetsAt) : NaN
-    if (!Number.isNaN(end)) {
-      start = end - WEEK_MS
-      resetsAt = week?.resetsAt
-    }
-  } catch {}
-  try {
-    const row = (await $.config.list()).find(r => r.key === 'autoCompact')
-    if (typeof row?.value === 'boolean') autoCompact = row.value
-  } catch {}
-
-  // Some clients (the VS Code extension) don't get the limit's percentage.
-  // Remember the last one any session saw for this window, and fall back to it.
-  let weekPctAt: number | undefined
+  const m = await measure($, isReplyEnd)
+  const autoCompact = await readAutoCompact($)
   const now = await $.clock.now()
-  if (weekPct !== undefined) {
-    await $.store.set(LIMIT_KEY, { weekPct, resetsAt, at: now } satisfies SavedLimit)
-  } else {
-    const saved = (await $.store.get(LIMIT_KEY)) as SavedLimit | undefined
-    const savedEnd = saved?.resetsAt ? Date.parse(saved.resetsAt) : NaN
-    const isSameWindow = resetsAt ? saved?.resetsAt === resetsAt : savedEnd > now
-    if (saved && isSameWindow) {
-      weekPct = saved.weekPct
-      weekPctAt = saved.at
-      if (!resetsAt && saved.resetsAt) {
-        resetsAt = saved.resetsAt
-        start = savedEnd - WEEK_MS
-      }
-    }
-  }
-
-  // The 5-hour figure, like the weekly one, doesn't reach every client:
-  // remember the last one any session saw, while its window is still open.
-  if (fiveHour) {
-    await $.store.set(FIVE_KEY, { pct: fiveHour.pct, resetsAt: fiveHour.resetsAt, at: now } satisfies SavedFive)
-  } else {
-    const saved = (await $.store.get(FIVE_KEY)) as SavedFive | undefined
-    const end = saved?.resetsAt ? Date.parse(saved.resetsAt) : NaN
-    if (saved && Number.isFinite(saved.pct) && end > now) {
-      fiveHour = { pct: saved.pct, resetsAt: saved.resetsAt, at: saved.at }
-    }
-  }
+  const weekPctAt = await withSavedWeek($, m, now)
+  await withSavedFive($, m, now)
+  const { start, resetsAt, weekPct, fiveHour, context } = m
 
   let snap: Snapshot
   try {
-    const r = await $.process.run(
-      ['python3', '-I', `${$.plugin.root}/hooks/scan.py`, String(start)],
-      { timeoutMs: 60_000 },
-    )
-    if (r.exitCode !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `scan exited ${r.exitCode}`)
-    const scan = JSON.parse(r.stdout) as Scan
+    const scan = await runScan($, start)
     snap = {
       rows: rowsOf(scan.models, scan.split, scan.cost), start: scan.start, resetsAt, weekPct, weekPctAt,
       fiveHour, context, autoCompact, days: scan.days,
@@ -456,7 +484,7 @@ const refresh = async ($: EngineInterface, isReplyEnd = false): Promise<Snapshot
         ? {
             week: sum(scan.cost),
             today: scan.costDays?.[dayKey(now)] ?? 0,
-            session: sessionCost,
+            session: m.sessionCost,
             lastReply: lastReplyCost,
           }
         : undefined,
@@ -584,9 +612,15 @@ export const register: Register = on => {
     const vs = versusOf(snap)
     const rows = snap.rows.map((x, i) => commandRow(x, shares[i], vs?.rows[i], vs !== undefined)).join('\n')
     const versus = vs ? commandVersus(vs, snap.lastTotal) : ''
-    return {
-      text: `${isPlaced ? 'Model share pane opened.' : 'Model share this week:'}${snap.weekPct !== undefined ? ` (${fmtPct(snap.weekPct)} of the weekly limit used)` : ''}\n${rows || 'No usage yet this week.'}${versus}${burn ? `\n${burn}` : ''}${perDay ? `\nPer day: ${perDay}` : ''}${commandCost(snap)}`,
-    }
+    const used = snap.weekPct === undefined ? '' : ' (' + fmtPct(snap.weekPct) + ' of the weekly limit used)'
+    const head = (isPlaced ? 'Model share pane opened.' : 'Model share this week:') + used
+    const lines = [
+      head + '\n' + (rows || 'No usage yet this week.') + versus,
+      burn ? '\n' + burn : '',
+      perDay ? '\nPer day: ' + perDay : '',
+      commandCost(snap),
+    ]
+    return { text: lines.join('') }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
