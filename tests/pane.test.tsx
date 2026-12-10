@@ -232,9 +232,11 @@ type On = Parameters<Parameters<typeof test>[1]>[1]
 // Nov 19, the clock at now(), the scan given, and store writes kept in saved.
 const stubWeek = (
   on: On,
-  { pct, now, scan = SCAN, saved = {} }: {
+  { pct, now, scan = SCAN, saved = {}, cost }: {
     pct: () => number
     now: () => number
+    /** This session's cost so far, as Claude Code reports it, USD. */
+    cost?: () => number
     scan?: object
     saved?: Record<string, unknown>
   },
@@ -253,6 +255,7 @@ const stubWeek = (
       startedAt: 0,
       context: {},
       rateLimits: [{ kind: 'seven_day', percentUsed: pct(), resetsAt: '2026-11-19T14:00:00.000Z' }],
+      ...(cost ? { cost: { usd: cost() } } : {}),
     },
   }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(scan), stderr: '' } }))
@@ -377,5 +380,49 @@ test('nothing to compare when last week had no usage', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /last week/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: 'new' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('the API cost estimate: this session, its last reply, today, the week and per model', async ($, on) => {
+  // At API prices this week: Fable $96.10, Opus $58.40, Sonnet $20.50.
+  const scan = {
+    ...SCAN,
+    cost: { 'claude-fable-5-2': 96.1, 'claude-opus-5-5': 40, 'claude-opus-5-5[1m]': 18.4, 'claude-sonnet-5-5': 20.5 },
+    costDays: { '2026-11-14': 31.2, '2026-11-13': 50 },
+  }
+  let usd = 2.63
+  stubWeek(on, { pct: () => 59, now: () => SAT, scan, cost: () => usd })
+  on('turn.complete', () => ({ text: '' }))
+
+  await $.command.run({ command: 'model-share', args: '' })
+  usd = 2.84
+  await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  await new Promise(r => setTimeout(r, 50))
+  const ran = await $.command.run({ command: 'model-share', args: '' })
+  expect(ran.text).toContain('API cost estimate: This session $2.84 (+$0.21 last reply) · Today $31.20 · This week $175')
+  expect(ran.text).toContain('Fable 5.2 $96.10 · Sonnet 5.5 $20.50 · Opus 5.5 $58.40')
+  expect(ran.text).toContain('Not a charge.')
+
+  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: 'API cost estimate' })).toBeTruthy()
+    for (const [label, figure] of [['This session', '$2.84'], ['Today', '$31.20'], ['This week', '$175']]) {
+      expect(await ui.find({ type: 'Text', text: label })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: figure })).toBeTruthy()
+    }
+    expect(await ui.find({ type: 'Text', text: 'Last reply' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: '+$0.21' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: '$58.40' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /^Not a charge\. .*API key\. Your plan is limited by the 5-hour and weekly bars instead\.$/ })).toBeTruthy()
+    await ui.unmount()
+  }
+})
+
+test('no cost box when the scan has no prices and the session no cost', async ($, on) => {
+  stubWeek(on, { pct: () => 59, now: () => SAT })
+  const ran = await $.command.run({ command: 'model-share', args: '' })
+  expect(ran.text).not.toContain('API cost')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'API cost estimate' })).toBeFalsy()
   await ui.unmount()
 })
