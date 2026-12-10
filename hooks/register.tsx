@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { ContextUse, FiveHour, ModelRow, Snapshot, TokenSplit } from '../types'
+import type { ContextUse, CostEstimate, FiveHour, ModelRow, Snapshot, TokenSplit } from '../types'
 
 // Share of tokens per model across every Claude Code session on this computer,
 // for the current weekly limit window, shown in a pane and the status line.
@@ -54,7 +54,7 @@ const refreshEvery = atom({ plugin: 'model-share', key: 'refreshMs' } as const, 
 const showSplit = atom({ plugin: 'model-share', key: 'showSplit' } as const, false)
 
 const snapshot = atom({ plugin: 'model-share', key: 'snapshot' } as const, null, {
-  shape: 'snapshot-5',
+  shape: 'snapshot-6',
 })
 
 type Scan = {
@@ -63,6 +63,8 @@ type Scan = {
   days?: Record<string, number>
   last?: Record<string, number>
   lastSoFar?: Record<string, number>
+  cost?: Record<string, number>
+  costDays?: Record<string, number>
   files: number
   start: number
 }
@@ -87,8 +89,13 @@ const pretty = (id: string): string => {
 
 // Rows per display name: ids that read the same ("claude-opus-5-5" and its
 // 1M-context variant) are merged, their token splits summed.
-const rowsOf = (models: Record<string, number>, split: Record<string, TokenSplit> = {}): ModelRow[] => {
+const rowsOf = (
+  models: Record<string, number>,
+  split: Record<string, TokenSplit> = {},
+  cost?: Record<string, number>,
+): ModelRow[] => {
   const merged: Record<string, number> = {}
+  const costs = cost ? byName(cost) : undefined
   const splits: Record<string, TokenSplit> = {}
   for (const [id, n] of Object.entries(models)) {
     const name = pretty(id)
@@ -106,7 +113,10 @@ const rowsOf = (models: Record<string, number>, split: Record<string, TokenSplit
   const total = Object.values(merged).reduce((a, b) => a + b, 0)
   if (total === 0) return []
   return Object.entries(merged)
-    .map(([name, tokens]) => ({ name, tokens, pct: (tokens / total) * 100, split: splits[name] }))
+    .map(([name, tokens]) => ({
+      name, tokens, pct: (tokens / total) * 100, split: splits[name],
+      cost: costs ? (costs[name] ?? 0) : undefined,
+    }))
     .sort((a, b) => b.pct - a.pct)
 }
 
@@ -164,6 +174,30 @@ const commandVersus = (vs: NonNullable<ReturnType<typeof versusOf>>, lastTotal: 
   if (!vs.overall) return ''
   const full = lastTotal ? '; ' + fmtTokens(lastTotal) + ' in all of last week' : ''
   return `\n${VERSUS}: ${vs.overall.text} (${fmtTokens(vs.total)} tok now, ${fmtTokens(vs.before)} by this time last week${full})`
+}
+
+// Dollars, short: "$1.2k", "$142", "$18.40", "$0.03", "<$0.01".
+const fmtUsd = (n: number) =>
+  n >= 1000 ? `$${(n / 1000).toFixed(1)}k`
+    : n >= 100 ? `$${Math.round(n)}`
+      : n >= 0.01 ? `$${n.toFixed(2)}`
+        : n > 0 ? '<$0.01' : '$0'
+
+const COST_TITLE = 'API cost estimate'
+// In plain words: what the figures are, and that they aren't a bill.
+const COST_NOTE = "Not a charge. It's roughly what this would cost if paid per use with an API key. Your plan is limited by the 5-hour and weekly bars instead."
+
+// "/model-share" lines for the cost estimate.
+const commandCost = (snap: Snapshot) => {
+  const c = snap.cost
+  if (!c) return ''
+  const session =
+    c.session !== undefined
+      ? `This session ${fmtUsd(c.session)}${c.lastReply !== undefined ? ` (+${fmtUsd(c.lastReply)} last reply)` : ''} · `
+      : ''
+  const models = snap.rows.filter(r => r.cost).map(r => `${r.name} ${fmtUsd(r.cost ?? 0)}`).join(' · ')
+  return `\n${COST_TITLE}: ${session}Today ${fmtUsd(c.today)} · This week ${fmtUsd(c.week)}` +
+    (models ? `\n  ${models}` : '') + `\n  ${COST_NOTE}`
 }
 
 const splitLine = (t: TokenSplit) =>
@@ -335,17 +369,29 @@ const toggleAutoCompact = async ($: EngineInterface) => {
   await refresh($)
 }
 
-// Recount from the session files and publish the result.
-const refresh = async ($: EngineInterface): Promise<Snapshot> => {
+// This session's cost when its last reply ended (as /cost totals it), and
+// what that reply added: the "+$0.21" beside the session's figure.
+let costAtLastReply: number | undefined
+let lastReplyCost: number | undefined
+
+// Recount from the session files and publish the result. After a reply of
+// this session's own, also note what that reply cost.
+const refresh = async ($: EngineInterface, isReplyEnd = false): Promise<Snapshot> => {
   let start: number | 'auto' = 'auto'
   let resetsAt: string | undefined
   let weekPct: number | undefined
   let fiveHour: FiveHour | undefined
   let context: ContextUse | undefined
   let autoCompact: boolean | undefined
+  let sessionCost: number | undefined
   try {
     const usage = await $.session.usage({ breakdown: 'summary' })
     context = contextOf(usage)
+    if (usage.cost && Number.isFinite(usage.cost.usd)) {
+      sessionCost = usage.cost.usd
+      if (isReplyEnd && costAtLastReply !== undefined) lastReplyCost = Math.max(0, sessionCost - costAtLastReply)
+      if (isReplyEnd || costAtLastReply === undefined) costAtLastReply = sessionCost
+    }
     const five = usage.rateLimits.find(r => r.kind === 'five_hour')
     if (five && Number.isFinite(five.percentUsed)) fiveHour = { pct: five.percentUsed, resetsAt: five.resetsAt }
     const week = usage.rateLimits.find(r => r.kind === 'seven_day')
@@ -402,10 +448,18 @@ const refresh = async ($: EngineInterface): Promise<Snapshot> => {
     if (r.exitCode !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `scan exited ${r.exitCode}`)
     const scan = JSON.parse(r.stdout) as Scan
     snap = {
-      rows: rowsOf(scan.models, scan.split), start: scan.start, resetsAt, weekPct, weekPctAt,
+      rows: rowsOf(scan.models, scan.split, scan.cost), start: scan.start, resetsAt, weekPct, weekPctAt,
       fiveHour, context, autoCompact, days: scan.days,
       lastSoFar: scan.lastSoFar ? byName(scan.lastSoFar) : undefined,
       lastTotal: scan.last ? sum(scan.last) : undefined,
+      cost: scan.cost
+        ? {
+            week: sum(scan.cost),
+            today: scan.costDays?.[dayKey(now)] ?? 0,
+            session: sessionCost,
+            lastReply: lastReplyCost,
+          }
+        : undefined,
       files: scan.files, updatedAt: await $.clock.now(),
     }
   } catch (err) {
@@ -502,7 +556,7 @@ export const register: Register = on => {
   // Recount after each reply, without holding up the turn.
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
-    void refresh($)
+    void refresh($, !e.agentId)
     return result
   })
 
@@ -531,7 +585,7 @@ export const register: Register = on => {
     const rows = snap.rows.map((x, i) => commandRow(x, shares[i], vs?.rows[i], vs !== undefined)).join('\n')
     const versus = vs ? commandVersus(vs, snap.lastTotal) : ''
     return {
-      text: `${isPlaced ? 'Model share pane opened.' : 'Model share this week:'}${snap.weekPct !== undefined ? ` (${fmtPct(snap.weekPct)} of the weekly limit used)` : ''}\n${rows || 'No usage yet this week.'}${versus}${burn ? `\n${burn}` : ''}${perDay ? `\nPer day: ${perDay}` : ''}`,
+      text: `${isPlaced ? 'Model share pane opened.' : 'Model share this week:'}${snap.weekPct !== undefined ? ` (${fmtPct(snap.weekPct)} of the weekly limit used)` : ''}\n${rows || 'No usage yet this week.'}${versus}${burn ? `\n${burn}` : ''}${perDay ? `\nPer day: ${perDay}` : ''}${commandCost(snap)}`,
     }
   })
 
@@ -570,6 +624,15 @@ export const register: Register = on => {
     const days = daysOf(snap)
     const vs = versusOf(snap)
     const ctx = snap.context
+    const cost = snap.cost
+    // One line of the cost box: what, then the dollars.
+    const costRow = (key: string, label: string, usd: number | undefined) =>
+      usd === undefined ? null : (
+        <Box key={key} flexDirection="row" justifyContent="space-between">
+          <Text dimColor>{label}</Text>
+          <Text bold>{fmtUsd(usd)}</Text>
+        </Box>
+      )
     const clock = (ms: number) =>
       new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 
@@ -765,6 +828,36 @@ export const register: Register = on => {
             </Box>
           )}
         </Box>
+
+        {cost ? (
+          // What the usage would cost at per-token API prices, said plainly:
+          // an estimate to compare with, not what the plan charges.
+          <Box key="cost" flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
+            <Text bold>{COST_TITLE}</Text>
+            {costRow('cost-session', 'This session', cost.session)}
+            {cost.lastReply !== undefined ? (
+              <Box key="cost-reply" flexDirection="row" justifyContent="space-between">
+                <Text dimColor>Last reply</Text>
+                <Text dimColor>+{fmtUsd(cost.lastReply)}</Text>
+              </Box>
+            ) : null}
+            {costRow('cost-today', 'Today', cost.today)}
+            {costRow('cost-week', 'This week', cost.week)}
+            {snap.rows.some(r => r.cost) ? (
+              <Text key="cost-models" wrap="wrap">
+                {snap.rows
+                  .filter(r => r.cost)
+                  .map((r, i) => (
+                    <Text key={`cost-${r.name}`}>
+                      {i ? <Text dimColor> · </Text> : null}
+                      <Text color={colorOf(r.name)}>{r.name}</Text> <Text dimColor>{fmtUsd(r.cost ?? 0)}</Text>
+                    </Text>
+                  ))}
+              </Text>
+            ) : null}
+            <Text dimColor wrap="wrap">{COST_NOTE}</Text>
+          </Box>
+        ) : null}
 
         <Box flexDirection="column">
           <Text dimColor>Claude Code only · {snap.files} files this week</Text>
