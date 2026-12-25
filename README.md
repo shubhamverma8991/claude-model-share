@@ -116,7 +116,7 @@ python3 -I <plugin folder>/hooks/scan.py <week start>
 - **Claude Code only.** Chats on claude.ai, the Claude apps, or Claude Code on other computers live on Anthropic's servers and aren't counted.
 - **Shares are of tokens, not of the limit.** Different models may use up your limit at different rates per token; Claude Code doesn't report the split by model. Cache reads count at 1/10 of a token, since they cost far less.
 - **The limit % needs a plan with a weekly limit.** Without one, the pane shows the shares alone and the week runs Thursday 7:30 PM to Thursday 7:30 PM local time.
-- **The cost is an estimate.** It uses Anthropic's list prices for the Claude API (first party) and leaves out models it has no price for, discounts, Batch pricing and cloud providers' own prices. It isn't what your plan costs or bills.
+- **The cost is an estimate.** It uses Anthropic's list prices for the Claude API (first party) and leaves out models it has no price for (the pane names them), discounts, Batch pricing and cloud providers' own prices. It isn't what your plan costs or bills.
 - Some clients (like the VS Code extension) don't receive the limit figures; the pane then shows the last ones any of your sessions saw, marked "Limits as of …".
 
 ## Develop
