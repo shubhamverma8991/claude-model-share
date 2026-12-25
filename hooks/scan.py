@@ -28,17 +28,18 @@ PRICES = {
     'fable-5-2': (8, 40, 0.20), 'mythos-5-2': (8, 40, 0.20),
     'fable-5-1': (10, 50, 0.25), 'mythos-5-1': (10, 50, 0.25),
     'fable-5': (10, 50, 1), 'mythos-5': (10, 50, 1),
-    'opus-5-5': (4, 20, 0.20), 'opus-5': (5, 25, 0.50),
+    'opus-5-6': (4, 20, 0.20), 'opus-5-5': (4, 20, 0.20), 'opus-5': (5, 25, 0.50),
     'opus-4-8': (5, 25, 0.50), 'opus-4-7': (5, 25, 0.50), 'opus-4-6': (5, 25, 0.50),
     'opus-4-5': (5, 25, 0.50), 'opus-4-1': (15, 75, 1.50), 'opus-4': (15, 75, 1.50),
-    'sonnet-5-5': (2, 10, 0.10), 'sonnet-5': (2, 10, 0.20),
+    'sonnet-5-6': (2, 10, 0.10), 'sonnet-5-5': (2, 10, 0.10), 'sonnet-5': (2, 10, 0.20),
     'sonnet-4-6': (3, 15, 0.30), 'sonnet-4-5': (3, 15, 0.30), 'sonnet-4': (3, 15, 0.30),
     'haiku-5-5': (0.10, 0.50, 0.01), 'haiku-4-5': (1, 5, 0.10),
 }
 # Claude Haiku 5.5 costs more when one request's prompt is over 100k tokens.
 LONG_PROMPT = {'haiku-5-5': (100_000, (0.50, 2.50, 0.05))}
 # Fast mode's premium: input and output price per million, caching on top.
-FAST = {'fable-5-2': (16, 80), 'mythos-5-2': (16, 80), 'opus-5-5': (8, 40), 'opus-5': (10, 50)}
+FAST = {'fable-5-2': (16, 80), 'mythos-5-2': (16, 80),
+        'opus-5-6': (8, 40), 'opus-5-5': (8, 40), 'opus-5': (10, 50)}
 WEB_SEARCH = 10 / 1000  # per search
 
 

@@ -188,6 +188,19 @@ const COST_TITLE = 'API cost estimate'
 // In plain words: what the figures are, and that they aren't a bill.
 const COST_NOTE = "Not a charge. It's roughly what this would cost if paid per use with an API key. Your plan is limited by the 5-hour and weekly bars instead."
 
+// Models used this week that the scanner has no price for (newer than its
+// table): their usage is missing from the estimate, so it says so.
+const unpricedOf = (snap: Snapshot) => snap.rows.filter(r => r.tokens > 0 && !r.cost).map(r => r.name)
+const NO_PRICE = 'no price yet'
+const unpricedNote = (names: string[]) => `Leaves out ${names.join(', ')}: ${NO_PRICE} in this version of the mod.`
+// A period's dollars, or "no price yet" when it had usage but none of it is
+// priced: "$0" would read as no usage.
+const periodCost = (usd: number, tokens: number) => (usd <= 0 && tokens > 0 ? NO_PRICE : fmtUsd(usd))
+const todayCost = (snap: Snapshot) =>
+  periodCost(snap.cost?.today ?? 0, snap.days?.[dayKey(snap.updatedAt)] ?? 0)
+const weekCost = (snap: Snapshot) =>
+  periodCost(snap.cost?.week ?? 0, snap.rows.reduce((a, r) => a + r.tokens, 0))
+
 // "/model-share" lines for the cost estimate.
 const commandCost = (snap: Snapshot) => {
   const c = snap.cost
@@ -195,8 +208,9 @@ const commandCost = (snap: Snapshot) => {
   const reply = c.lastReply === undefined ? '' : ' (+' + fmtUsd(c.lastReply) + ' last reply)'
   const session = c.session === undefined ? '' : 'This session ' + fmtUsd(c.session) + reply + ' · '
   const models = snap.rows.filter(r => r.cost).map(r => `${r.name} ${fmtUsd(r.cost ?? 0)}`).join(' · ')
-  return `\n${COST_TITLE}: ${session}Today ${fmtUsd(c.today)} · This week ${fmtUsd(c.week)}` +
-    (models ? `\n  ${models}` : '') + `\n  ${COST_NOTE}`
+  const unpriced = unpricedOf(snap)
+  return `\n${COST_TITLE}: ${session}Today ${todayCost(snap)} · This week ${weekCost(snap)}` +
+    (models ? `\n  ${models}` : '') + (unpriced.length ? `\n  ${unpricedNote(unpriced)}` : '') + `\n  ${COST_NOTE}`
 }
 
 const splitLine = (t: TokenSplit) =>
@@ -659,12 +673,13 @@ export const register: Register = on => {
     const vs = versusOf(snap)
     const ctx = snap.context
     const cost = snap.cost
+    const unpriced = unpricedOf(snap)
     // One line of the cost box: what, then the dollars.
-    const costRow = (key: string, label: string, usd: number | undefined) =>
-      usd === undefined ? null : (
+    const costRow = (key: string, label: string, figure: string | undefined) =>
+      figure === undefined ? null : (
         <Box key={key} flexDirection="row" justifyContent="space-between">
           <Text dimColor>{label}</Text>
-          <Text bold>{fmtUsd(usd)}</Text>
+          <Text bold>{figure}</Text>
         </Box>
       )
     const clock = (ms: number) =>
@@ -868,15 +883,15 @@ export const register: Register = on => {
           // an estimate to compare with, not what the plan charges.
           <Box key="cost" flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
             <Text bold>{COST_TITLE}</Text>
-            {costRow('cost-session', 'This session', cost.session)}
+            {costRow('cost-session', 'This session', cost.session === undefined ? undefined : fmtUsd(cost.session))}
             {cost.lastReply !== undefined ? (
               <Box key="cost-reply" flexDirection="row" justifyContent="space-between">
                 <Text dimColor>Last reply</Text>
                 <Text dimColor>+{fmtUsd(cost.lastReply)}</Text>
               </Box>
             ) : null}
-            {costRow('cost-today', 'Today', cost.today)}
-            {costRow('cost-week', 'This week', cost.week)}
+            {costRow('cost-today', 'Today', todayCost(snap))}
+            {costRow('cost-week', 'This week', weekCost(snap))}
             {snap.rows.some(r => r.cost) ? (
               <Text key="cost-models" wrap="wrap">
                 {snap.rows
@@ -889,6 +904,7 @@ export const register: Register = on => {
                   ))}
               </Text>
             ) : null}
+            {unpriced.length ? <Text key="cost-unpriced" dimColor wrap="wrap">{unpricedNote(unpriced)}</Text> : null}
             <Text dimColor wrap="wrap">{COST_NOTE}</Text>
           </Box>
         ) : null}

@@ -426,3 +426,19 @@ test('no cost box when the scan has no prices and the session no cost', async ($
   expect(await ui.find({ type: 'Text', text: 'API cost estimate' })).toBeFalsy()
   await ui.unmount()
 })
+
+test('a model with no price yet is named, not shown as $0', async ($, on) => {
+  const now = Date.parse('2026-11-14T14:00:00.000Z')
+  const days = { [localDay('2026-11-14T14:00:00.000Z')]: 1_000_000 }
+  const scan = { ...SCAN, models: { 'claude-opus-9-9': 1_000_000 }, days, cost: {}, costDays: {} }
+  stubWeek(on, { pct: () => 59, now: () => now, scan, cost: () => 0.23 })
+  const ran = await $.command.run({ command: 'model-share', args: '' })
+  expect(ran.text).toContain('This session $0.23 · Today no price yet · This week no price yet')
+  expect(ran.text).toContain('Leaves out Opus 9.9: no price yet')
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect((await ui.findAll({ type: 'Text', text: /^no price yet$/ })).length).toBe(2)
+  expect(await ui.find({ type: 'Text', text: /^Leaves out Opus 9\.9/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^\$0$/ })).toBeFalsy()
+  await ui.unmount()
+})
