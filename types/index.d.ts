@@ -31,6 +31,10 @@ export type ContextUse = {
   other: number
 }
 
+/** One of this session's running agents: its type, what it's doing (one line)
+ * and how long it has been at it ("4m"). */
+export type RunningAgent = { id: string; type: string; doing: string; time: string }
+
 export type Snapshot = {
   rows: ModelRow[]
   /** Window start, epoch ms. */
@@ -62,6 +66,6 @@ export type Snapshot = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'model-share': { snapshot: Shaped<Snapshot | null>; refreshMs: number; showSplit: boolean }
+    'model-share': { snapshot: Shaped<Snapshot | null>; refreshMs: number; showSplit: boolean; agentsRunning: RunningAgent[]; showAgents: boolean }
   }
 }
