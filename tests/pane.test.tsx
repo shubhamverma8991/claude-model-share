@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'model-share',
@@ -441,4 +441,58 @@ test('a model with no price yet is named, not shown as $0', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /^Leaves out Opus 9\.9/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /^\$0$/ })).toBeFalsy()
   await ui.unmount()
+})
+
+test('agents running: a line under the title that opens to what each is doing', async ($, on) => {
+  const T0 = Date.parse('2026-11-14T14:00:00.000Z')
+  const clock = mock.clock(on, { now: T0 })
+  const agent = (id: string, status: string, label: string, startTime: number) =>
+    ({ id, type: 'Explore', description: 'the task', label, status, startTime })
+  let list: ReturnType<typeof agent>[] = []
+  on('command.register', () => ({ value: { command: 'model-share' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [] } }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(SCAN), stderr: '' } }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('agent.list', () => ({ value: list as never }))
+
+  await $.command.run({ command: 'model-share', args: '' })
+  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+    list = []
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const line = async () => (await ui.findAll({ type: 'Button' })).find(b => b.key === 'agents-toggle')?.props.label
+    expect(await line()).toBeUndefined()
+
+    // Two running; the finished, failed, stopped and idle ones don't count.
+    list = [
+      agent('b', 'running', 'Reading\n the   tests', clock.now() - 30_000),
+      agent('a', 'waiting', '', clock.now() - 4 * 60_000),
+      agent('c', 'completed', 'x', T0), agent('d', 'failed', 'x', T0),
+      agent('e', 'killed', 'x', T0), agent('f', 'idle', 'x', T0),
+    ]
+    await $.turn.start({ text: '', turnId: 't1', agentId: 'a' })
+    await clock.settle()
+    expect(await line()).toBe('▸ Agents running 2')
+    expect(await ui.find({ type: 'Text', text: /Reading the tests/ })).toBeFalsy()
+
+    await ui.press({ key: 'agents-toggle' })
+    expect(await line()).toBe('▾ Agents running 2')
+    expect(await ui.find({ type: 'Text', text: /Explore the task · 4m/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /Explore Reading the tests · <1m/ })).toBeTruthy()
+    await ui.press({ key: 'agents-toggle' })
+    expect(await ui.find({ type: 'Text', text: /Reading the tests/ })).toBeFalsy()
+
+    // One is stopped with no event of its own: the next look drops it, and the
+    // line goes with the last one.
+    list = list.map(a => (a.id === 'a' ? { ...a, status: 'killed' } : a))
+    await clock.advance(3000)
+    expect(await line()).toBe('▸ Agents running 1')
+    list = []
+    await clock.advance(3000)
+    expect(await line()).toBeUndefined()
+    await ui.unmount()
+  }
 })
