@@ -14,7 +14,7 @@ Think of your week like distance driven: if you've driven 10 km, how much of it 
 
 ## What it shows
 
-- **Agents running** — while this session has agents (subagents) at work, a line under the title says how many. Click it to see each one: its type, what it's doing and for how long. The line goes away when they're done.
+- **Agents running** — while this session has agents (subagents) at work, a box under the title says how many. Press **Show** to see what each one is doing and for how long. The box goes away when they're done.
 - **5-hour limit** — how much of your 5-hour limit you've used, with where you'll land by its reset at this pace (e.g. "On pace for about 43% by reset · resets in 4h 52m").
 - **Context** — how full this session's context window is, split into messages, tools and other, with how much is free.
 - **Compact / Auto compact** — compact the conversation (same as `/compact`), or turn Claude Code's Auto-compact setting on or off.
@@ -70,7 +70,7 @@ claude plugin uninstall model-share
 - The **Model share** pane opens on its own when a session starts. Closed it? Type `/model-share`.
 - **Refresh** recounts now.
 - **Compact** compacts the conversation, like `/compact` (not while Claude is replying). **Auto compact: On/Off** flips Claude Code's own Auto-compact setting.
-- **Agents running** opens and closes the list of what each agent is doing. It shows only while agents are running.
+- **Show / Hide** in the *Agents running* box opens and closes the list of what each agent is doing. The box shows only while agents are running.
 - **In / out** shows or hides each model's input, output and cached tokens. Remembered across sessions.
 - **Auto refresh** picks how often it recounts while a session is open: 1, 3 (default), 5 or 10 minutes, or Off. Your choice is remembered across sessions.
 - Or by command: `/model-share every 5m` (also `every 90s`, `every off`; 30 seconds at least).
