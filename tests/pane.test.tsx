@@ -496,3 +496,17 @@ test('agents running: a line under the title that opens to what each is doing', 
     await ui.unmount()
   }
 })
+
+test('agents running: an older Claude Code that gives no start time or note', async ($, on) => {
+  stubWeek(on, { pct: () => 59, now: () => SAT })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('agent.list', () => ({ value: [{ id: 'a', type: 'Explore', description: 'Map the stack', status: 'running' }] as never }))
+  await $.command.run({ command: 'model-share', args: '' })
+  await $.turn.start({ text: '', turnId: 't1', agentId: 'a' })
+  await new Promise(r => setTimeout(r, 50))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'agents-toggle' })
+  expect(await ui.find({ type: 'Text', text: /^Explore Map the stack$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /NaN|undefined/ })).toBeFalsy()
+  await ui.unmount()
+})

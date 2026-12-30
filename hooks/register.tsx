@@ -575,18 +575,24 @@ const doingOf = (label: string) => {
   return line.length > DOING_MAX ? `${line.slice(0, DOING_MAX - 1).trimEnd()}…` : line
 }
 
+// "4m". Older Claude Code versions give no start time: nothing then.
+const runningFor = (now: number, startTime: number | undefined) => {
+  if (startTime === undefined) return undefined
+  return now - startTime < 60_000 ? '<1m' : leftHm(now - startTime)
+}
+
 const countAgents = async ($: EngineInterface): Promise<number> => {
   let running: RunningAgent[] = []
   try {
     const now = await $.clock.now()
     running = (await $.agent.list())
       .filter(a => !NOT_RUNNING.has(a.status))
-      .sort((a, b) => a.startTime - b.startTime)
+      .sort((a, b) => (a.startTime ?? 0) - (b.startTime ?? 0))
       .map(a => ({
         id: a.id,
         type: a.type,
-        doing: doingOf(a.label || a.description),
-        time: now - a.startTime < 60_000 ? '<1m' : leftHm(now - a.startTime),
+        doing: doingOf(a.label || a.description || ''),
+        time: runningFor(now, a.startTime),
       }))
   } catch {
     // No agent list in this Claude Code version: the line stays hidden.
@@ -857,7 +863,7 @@ export const register: Register = on => {
                 ? agents.map(a => (
                     <Box key={`agent-${a.id}`} paddingLeft={2}>
                       <Text wrap="wrap">
-                        <Text bold>{a.type}</Text> {a.doing} <Text dimColor>· {a.time}</Text>
+                        <Text bold>{a.type}</Text> {a.doing}{a.time ? <Text dimColor> · {a.time}</Text> : null}
                       </Text>
                     </Box>
                   ))
