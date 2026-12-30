@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { ContextUse, FiveHour, ModelRow, Snapshot, TokenSplit } from '../types'
+import type { ContextUse, FiveHour, ModelRow, RunningAgent, Snapshot, TokenSplit } from '../types'
 
 // Share of tokens per model across every Claude Code session on this computer,
 // for the current weekly limit window, shown in a pane and the status line.
@@ -52,6 +52,13 @@ const refreshEvery = atom({ plugin: 'model-share', key: 'refreshMs' } as const, 
 // Whether each model's row also shows its input / output / cached tokens,
 // kept in $.store across sessions.
 const showSplit = atom({ plugin: 'model-share', key: 'showSplit' } as const, false)
+
+// This session's agents that are running right now, oldest first.
+const agentsRunning = atom({ plugin: 'model-share', key: 'agentsRunning' } as const, [])
+
+// Whether the "Agents running" line is open, listing each one. Closed at the
+// start of every session.
+const showAgents = atom({ plugin: 'model-share', key: 'showAgents' } as const, false)
 
 const snapshot = atom({ plugin: 'model-share', key: 'snapshot' } as const, null, {
   shape: 'snapshot-6',
@@ -556,6 +563,54 @@ const schedule = ($: EngineInterface, ms: number) => {
   timer = ms > 0 ? $.clock.every(ms, () => void refresh($)) : undefined
 }
 
+// Ended agents stay in Claude Code's list for a while, and an idle teammate is
+// only waiting for a message: neither is running.
+const NOT_RUNNING = new Set(['idle', 'completed', 'failed', 'killed'])
+const DOING_MAX = 120
+
+// What an agent is doing, on one line: its latest progress note where Claude
+// Code keeps one, else the task it was given.
+const doingOf = (label: string) => {
+  const line = label.replace(/\s+/g, ' ').trim()
+  return line.length > DOING_MAX ? `${line.slice(0, DOING_MAX - 1).trimEnd()}…` : line
+}
+
+const countAgents = async ($: EngineInterface): Promise<number> => {
+  let running: RunningAgent[] = []
+  try {
+    const now = await $.clock.now()
+    running = (await $.agent.list())
+      .filter(a => !NOT_RUNNING.has(a.status))
+      .sort((a, b) => a.startTime - b.startTime)
+      .map(a => ({
+        id: a.id,
+        type: a.type,
+        doing: doingOf(a.label || a.description),
+        time: now - a.startTime < 60_000 ? '<1m' : leftHm(now - a.startTime),
+      }))
+  } catch {
+    // No agent list in this Claude Code version: the line stays hidden.
+  }
+  // Redraw only when something shown has changed.
+  const shown = await read($, agentsRunning)
+  if (JSON.stringify(running) !== JSON.stringify(shown)) await update($, agentsRunning, () => running)
+  return running.length
+}
+
+// Counts now, then every few seconds until no agent is left, so one that is
+// stopped or crashes drops out too. Reads a list in memory: no tokens.
+const AGENTS_EVERY_MS = 3000
+let agentsTimer: Timer | undefined
+
+const watchAgents = async ($: EngineInterface) => {
+  agentsTimer?.cancel()
+  const mine = $.clock.every(AGENTS_EVERY_MS, async () => {
+    if ((await countAgents($)) === 0) mine.cancel()
+  })
+  agentsTimer = mine
+  await countAgents($)
+}
+
 const toggleSplit = async ($: EngineInterface) => {
   const next = !(await read($, showSplit))
   await $.store.set(SPLIT_KEY, next)
@@ -577,6 +632,7 @@ export const register: Register = on => {
     })
     void $.ui.open({ id: PANE, title: TITLE })
     void refresh($)
+    void watchAgents($)
     // Picks up usage from your other sessions while this one sits idle.
     const isSplitSaved = (await $.store.get(SPLIT_KEY)) === true
     await update($, showSplit, () => isSplitSaved)
@@ -592,6 +648,13 @@ export const register: Register = on => {
   on('session.measure', async ($, e, next) => {
     const result = await next(e)
     if (e.changed.includes('rateLimits')) void refresh($)
+    return result
+  })
+
+  // An agent starts (or resumes): count the ones running until they're done.
+  on('turn.start', async ($, e, next) => {
+    const result = await next(e)
+    if (e.agentId) void watchAgents($)
     return result
   })
 
@@ -657,6 +720,8 @@ export const register: Register = on => {
     const snap = await read($, snapshot)
     const everyMs = await read($, refreshEvery)
     const isSplit = await read($, showSplit)
+    const agents = await read($, agentsRunning)
+    const isAgentsOpen = await read($, showAgents)
 
     if (!snap) return <Text dimColor>Counting this week's usage…</Text>
 
@@ -773,9 +838,32 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" paddingX={1} gap={1}>
-        <Box flexDirection="row" justifyContent="space-between">
-          <Text bold>MODEL SHARE</Text>
-          <Text dimColor>updated {clock(snap.updatedAt)}</Text>
+        <Box flexDirection="column">
+          <Box flexDirection="row" justifyContent="space-between">
+            <Text bold>MODEL SHARE</Text>
+            <Text dimColor>updated {clock(snap.updatedAt)}</Text>
+          </Box>
+          {agents.length > 0 ? (
+            // A line that opens to what each agent is doing. The words are the
+            // button's label, the one part of a button VS Code draws.
+            <Box key="agents" flexDirection="column" alignItems="flex-start">
+              <Button
+                key="agents-toggle"
+                plain
+                label={`${isAgentsOpen ? '▾' : '▸'} Agents running ${agents.length}`}
+                onPress={() => void update($, showAgents, open => !open)}
+              />
+              {isAgentsOpen
+                ? agents.map(a => (
+                    <Box key={`agent-${a.id}`} paddingLeft={2}>
+                      <Text wrap="wrap">
+                        <Text bold>{a.type}</Text> {a.doing} <Text dimColor>· {a.time}</Text>
+                      </Text>
+                    </Box>
+                  ))
+                : null}
+            </Box>
+          ) : null}
         </Box>
 
         <Box flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1} paddingY={padY} gap={space}>
