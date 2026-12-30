@@ -443,7 +443,7 @@ test('a model with no price yet is named, not shown as $0', async ($, on) => {
   await ui.unmount()
 })
 
-test('agents running: a line under the title that opens to what each is doing', async ($, on) => {
+test('agents running: a box under the title that opens to what each is doing', async ($, on) => {
   const T0 = Date.parse('2026-11-14T14:00:00.000Z')
   const clock = mock.clock(on, { now: T0 })
   const agent = (id: string, status: string, label: string, startTime: number) =>
@@ -463,33 +463,42 @@ test('agents running: a line under the title that opens to what each is doing', 
   for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     list = []
     const ui = await $.ui.mount({ ...PANE, surface })
-    const line = async () => (await ui.findAll({ type: 'Button' })).find(b => b.key === 'agents-toggle')?.props.label
+    // "2 Show": the count beside the title, and the button's word.
+    const line = async () => {
+      const button = (await ui.findAll({ type: 'Button' })).find(b => b.key === 'agents-toggle')
+      if (!button) return undefined
+      expect(await ui.find({ type: 'Text', text: 'Agents running' })).toBeTruthy()
+      return `${(await ui.find({ type: 'Text', text: /^\d+$/ }))?.text} ${button.props.label}`
+    }
     expect(await line()).toBeUndefined()
 
     // Two running; the finished, failed, stopped and idle ones don't count.
     list = [
-      agent('b', 'running', 'Reading\n the   tests', clock.now() - 30_000),
+      agent('b', 'running', 'Explore\n the   tests', clock.now() - 30_000),
       agent('a', 'waiting', '', clock.now() - 4 * 60_000),
       agent('c', 'completed', 'x', T0), agent('d', 'failed', 'x', T0),
       agent('e', 'killed', 'x', T0), agent('f', 'idle', 'x', T0),
     ]
     await $.turn.start({ text: '', turnId: 't1', agentId: 'a' })
     await clock.settle()
-    expect(await line()).toBe('▸ Agents running 2')
-    expect(await ui.find({ type: 'Text', text: /Reading the tests/ })).toBeFalsy()
+    expect(await line()).toBe('2 Show')
+    expect(await ui.find({ type: 'Text', text: /Explore the tests/ })).toBeFalsy()
 
     await ui.press({ key: 'agents-toggle' })
-    expect(await line()).toBe('▾ Agents running 2')
-    expect(await ui.find({ type: 'Text', text: /Explore the task · 4m/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /Explore Reading the tests · <1m/ })).toBeTruthy()
+    expect(await line()).toBe('2 Hide')
+    expect(await ui.find({ type: 'Text', text: /^the task · Explore$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: '4m' })).toBeTruthy()
+    // Its type isn't said twice.
+    expect(await ui.find({ type: 'Text', text: /^Explore the tests$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: '<1m' })).toBeTruthy()
     await ui.press({ key: 'agents-toggle' })
-    expect(await ui.find({ type: 'Text', text: /Reading the tests/ })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: /Explore the tests/ })).toBeFalsy()
 
     // One is stopped with no event of its own: the next look drops it, and the
     // line goes with the last one.
     list = list.map(a => (a.id === 'a' ? { ...a, status: 'killed' } : a))
     await clock.advance(3000)
-    expect(await line()).toBe('▸ Agents running 1')
+    expect(await line()).toBe('1 Show')
     list = []
     await clock.advance(3000)
     expect(await line()).toBeUndefined()
@@ -506,7 +515,7 @@ test('agents running: an older Claude Code that gives no start time or note', as
   await new Promise(r => setTimeout(r, 50))
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'agents-toggle' })
-  expect(await ui.find({ type: 'Text', text: /^Explore Map the stack$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Map the stack · Explore$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /NaN|undefined/ })).toBeFalsy()
   await ui.unmount()
 })
