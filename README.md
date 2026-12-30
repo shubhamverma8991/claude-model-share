@@ -14,6 +14,7 @@ Think of your week like distance driven: if you've driven 10 km, how much of it 
 
 ## What it shows
 
+- **Agents running** — while this session has agents (subagents) at work, a line under the title says how many. Click it to see each one: its type, what it's doing and for how long. The line goes away when they're done.
 - **5-hour limit** — how much of your 5-hour limit you've used, with where you'll land by its reset at this pace (e.g. "On pace for about 43% by reset · resets in 4h 52m").
 - **Context** — how full this session's context window is, split into messages, tools and other, with how much is free.
 - **Compact / Auto compact** — compact the conversation (same as `/compact`), or turn Claude Code's Auto-compact setting on or off.
@@ -69,6 +70,7 @@ claude plugin uninstall model-share
 - The **Model share** pane opens on its own when a session starts. Closed it? Type `/model-share`.
 - **Refresh** recounts now.
 - **Compact** compacts the conversation, like `/compact` (not while Claude is replying). **Auto compact: On/Off** flips Claude Code's own Auto-compact setting.
+- **Agents running** opens and closes the list of what each agent is doing. It shows only while agents are running.
 - **In / out** shows or hides each model's input, output and cached tokens. Remembered across sessions.
 - **Auto refresh** picks how often it recounts while a session is open: 1, 3 (default), 5 or 10 minutes, or Off. Your choice is remembered across sessions.
 - Or by command: `/model-share every 5m` (also `every 90s`, `every off`; 30 seconds at least).
@@ -93,7 +95,7 @@ python3 -I <plugin folder>/hooks/scan.py <week start>
 
 `hooks/scan.py` is the script in this repository. Its only argument is the start of your weekly window (a number, or `auto`), and it runs in Python's isolated mode (`-I`). The mod starts it when a session opens, after each Claude reply, when your weekly limit figure changes, on **Refresh**, and on the auto-refresh timer. It never runs any other program and never runs code it downloads.
 
-**What it reads.** Your Claude Code session files under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`). These files hold your conversations. The script reads only the records of Claude's replies, and from each one keeps only the model name, the token counts (with the cache-write split, speed, region and web search count that set the price), the timestamp and the reply's ID (to count each reply once). It never keeps, prints or passes on message text. It prints one small JSON result: total tokens and estimated API cost per model, totals per day, and the number of files read. The mod also reads your 5-hour and weekly limit figures, this session's context usage (from Claude Code's local estimate, with no API call) and this session's cost estimate, from Claude Code.
+**What it reads.** Your Claude Code session files under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`). These files hold your conversations. The script reads only the records of Claude's replies, and from each one keeps only the model name, the token counts (with the cache-write split, speed, region and web search count that set the price), the timestamp and the reply's ID (to count each reply once). It never keeps, prints or passes on message text. It prints one small JSON result: total tokens and estimated API cost per model, totals per day, and the number of files read. The mod also reads your 5-hour and weekly limit figures, this session's context usage (from Claude Code's local estimate, with no API call) this session's cost estimate, and its list of agents (type, status, start time, and the short task or progress note Claude Code keeps for each), from Claude Code.
 
 **What it changes.** Only when you press its buttons: **Compact** runs Claude Code's own compaction (as `/compact` does), and **Auto compact** flips Claude Code's Auto-compact setting (as `/config` does). Nothing else.
 
@@ -107,6 +109,7 @@ python3 -I <plugin folder>/hooks/scan.py <week start>
 | --- | --- |
 | `session.start` | Registers `/model-share`, opens the pane, starts the auto-refresh timer, counts once. |
 | `session.measure` | Recounts when your weekly limit figure changes. |
+| `turn.start` | When an agent starts, counts the running ones, then looks again every 3 seconds until they're done. The turn passes through unchanged. |
 | `turn.complete` | Recounts after each reply, and notes what the reply added to the session's cost estimate. The reply passes through unchanged. |
 | `command.run` (only `/model-share`) | Answers its own command: opens the pane, or sets the auto-refresh interval. Other commands pass through untouched. |
 | `ui.render` (only its own pane) | Draws the Model share pane. |
@@ -117,6 +120,7 @@ python3 -I <plugin folder>/hooks/scan.py <week start>
 - **Shares are of tokens, not of the limit.** Different models may use up your limit at different rates per token; Claude Code doesn't report the split by model. Cache reads count at 1/10 of a token, since they cost far less.
 - **The limit % needs a plan with a weekly limit.** Without one, the pane shows the shares alone and the week runs Thursday 7:30 PM to Thursday 7:30 PM local time.
 - **The cost is an estimate.** It uses Anthropic's list prices for the Claude API (first party) and leaves out models it has no price for (the pane names them), discounts, Batch pricing and cloud providers' own prices. It isn't what your plan costs or bills.
+- **Agents running covers this session.** Agents in your other sessions, and those a workflow starts, aren't counted. What each one is doing is Claude Code's own short note, so it can be just the task the agent was given, not its latest step.
 - Some clients (like the VS Code extension) don't receive the limit figures; the pane then shows the last ones any of your sessions saw, marked "Limits as of …".
 
 ## Develop
