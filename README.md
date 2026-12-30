@@ -25,7 +25,7 @@ Think of your week like distance driven: if you've driven 10 km, how much of it 
 - **Your weekly window** — when it started and when it resets (it follows your plan's 7-day reset, e.g. Thursday 7:30 PM to Thursday 7:30 PM), and resets with it.
 - **Share per model** — each model's share of everything you used this week (adding up to 100%), with its token count.
 - **Compared with last week** — how much more or less you've used than by this time last week, overall under the weekly bar (e.g. +14%) and per model in a *vs last wk* column (+38%, -12%, or *new* for a model you hadn't used by then last week). It compares with the same point of last week, so it's fair mid-week. `/model-share` also shows last week's total.
-- **API cost estimate** — roughly what your usage would cost if you paid per use with an API key, at Anthropic's published per-token prices: this session (and what the last reply added), today, this week, and per model. It's **not a charge**: on a Pro or Max plan you aren't billed per token, and your plan is limited by the 5-hour and weekly bars instead. It's a way to see how much work your plan is doing for you, and which models it goes to.
+- **API cost estimate** — closed to save room; press **Show** to open it. It shows roughly what your usage would cost if you paid per use with an API key, at Anthropic's published per-token prices: this session (and what the last reply added), today, this week, and per model. It's **not a charge**: on a Pro or Max plan you aren't billed per token, and your plan is limited by the 5-hour and weekly bars instead. It's a way to see how much work your plan is doing for you, and which models it goes to.
 - **Input / output split** — press **In / out** to see each model's input, output and cached tokens (e.g. `in 2.2M · out 386k · cached 79.6M`), handy for spotting which model writes the most.
 - **Status line** — a one-line summary under the prompt: `This week (59% used): Fable 37% · Sonnet 34% · Opus 29%`.
 
@@ -71,6 +71,7 @@ claude plugin uninstall model-share
 - **Refresh** recounts now.
 - **Compact** compacts the conversation, like `/compact` (not while Claude is replying). **Auto compact: On/Off** flips Claude Code's own Auto-compact setting.
 - **Show / Hide** in the *Agents running* box opens and closes the list of what each agent is doing. The box shows only while agents are running.
+- **Show / Hide** in the *API cost estimate* box opens and closes the estimate. It starts closed in every session.
 - **In / out** shows or hides each model's input, output and cached tokens. Remembered across sessions.
 - **Auto refresh** picks how often it recounts while a session is open: 1, 3 (default), 5 or 10 minutes, or Off. Your choice is remembered across sessions.
 - Or by command: `/model-share every 5m` (also `every 90s`, `every off`; 30 seconds at least).
