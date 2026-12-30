@@ -405,7 +405,14 @@ test('the API cost estimate: this session, its last reply, today, the week and p
 
   for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
+    // One row until Show is pressed.
+    const button = async () => (await ui.findAll({ type: 'Button' })).find(b => b.key === 'cost-toggle')?.props.label
     expect(await ui.find({ type: 'Text', text: 'API cost estimate' })).toBeTruthy()
+    expect(await button()).toBe('Show')
+    expect(await ui.find({ type: 'Text', text: 'This week' })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: /^Not a charge/ })).toBeFalsy()
+    await ui.press({ key: 'cost-toggle' })
+    expect(await button()).toBe('Hide')
     for (const [label, figure] of [['This session', '$2.84'], ['Today', '$31.20'], ['This week', '$175']]) {
       expect(await ui.find({ type: 'Text', text: label })).toBeTruthy()
       expect(await ui.find({ type: 'Text', text: figure })).toBeTruthy()
@@ -414,6 +421,9 @@ test('the API cost estimate: this session, its last reply, today, the week and p
     expect(await ui.find({ type: 'Text', text: '+$0.21' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: '$58.40' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /^Not a charge\. .*API key\. Your plan is limited by the 5-hour and weekly bars instead\.$/ })).toBeTruthy()
+    await ui.press({ key: 'cost-toggle' })
+    expect(await button()).toBe('Show')
+    expect(await ui.find({ type: 'Text', text: '$58.40' })).toBeFalsy()
     await ui.unmount()
   }
 })
@@ -437,6 +447,7 @@ test('a model with no price yet is named, not shown as $0', async ($, on) => {
   expect(ran.text).toContain('Leaves out Opus 9.9: no price yet')
 
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'cost-toggle' })
   expect((await ui.findAll({ type: 'Text', text: /^no price yet$/ })).length).toBe(2)
   expect(await ui.find({ type: 'Text', text: /^Leaves out Opus 9\.9/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /^\$0$/ })).toBeFalsy()

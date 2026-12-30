@@ -66,6 +66,6 @@ export type Snapshot = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'model-share': { snapshot: Shaped<Snapshot | null>; refreshMs: number; showSplit: boolean; agentsRunning: RunningAgent[]; showAgents: boolean }
+    'model-share': { snapshot: Shaped<Snapshot | null>; refreshMs: number; showSplit: boolean; agentsRunning: RunningAgent[]; showAgents: boolean; showCost: boolean }
   }
 }
