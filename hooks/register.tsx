@@ -56,7 +56,7 @@ const showSplit = atom({ plugin: 'model-share', key: 'showSplit' } as const, fal
 // This session's agents that are running right now, oldest first.
 const agentsRunning = atom({ plugin: 'model-share', key: 'agentsRunning' } as const, [])
 
-// Whether the "Agents running" line is open, listing each one. Closed at the
+// Whether the "Agents running" box is open, listing each one. Closed at the
 // start of every session.
 const showAgents = atom({ plugin: 'model-share', key: 'showAgents' } as const, false)
 
@@ -575,6 +575,9 @@ const doingOf = (label: string) => {
   return line.length > DOING_MAX ? `${line.slice(0, DOING_MAX - 1).trimEnd()}…` : line
 }
 
+// "Explore the backend" already says it's an Explore agent.
+const isTypeInDoing = (a: RunningAgent) => a.doing.toLowerCase().startsWith(a.type.toLowerCase())
+
 // "4m". Older Claude Code versions give no start time: nothing then.
 const runningFor = (now: number, startTime: number | undefined) => {
   if (startTime === undefined) return undefined
@@ -595,7 +598,7 @@ const countAgents = async ($: EngineInterface): Promise<number> => {
         time: runningFor(now, a.startTime),
       }))
   } catch {
-    // No agent list in this Claude Code version: the line stays hidden.
+    // No agent list in this Claude Code version: the box stays hidden.
   }
   // Redraw only when something shown has changed.
   const shown = await read($, agentsRunning)
@@ -844,33 +847,46 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" paddingX={1} gap={1}>
-        <Box flexDirection="column">
-          <Box flexDirection="row" justifyContent="space-between">
-            <Text bold>MODEL SHARE</Text>
-            <Text dimColor>updated {clock(snap.updatedAt)}</Text>
-          </Box>
-          {agents.length > 0 ? (
-            // A line that opens to what each agent is doing. The words are the
-            // button's label, the one part of a button VS Code draws.
-            <Box key="agents" flexDirection="column" alignItems="flex-start">
+        <Box flexDirection="row" justifyContent="space-between">
+          <Text bold>MODEL SHARE</Text>
+          <Text dimColor>updated {clock(snap.updatedAt)}</Text>
+        </Box>
+
+        {agents.length > 0 ? (
+          // Only while agents run: how many, and with Show, what each one is
+          // doing with its time lined up on the right.
+          <Box key="agents" flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
+            <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+              <Box flexDirection="row" gap={1}>
+                <Text color={TONE_HEX.success}>●</Text>
+                <Text bold>Agents running</Text>
+                <Text bold color={TONE_HEX.success}>{String(agents.length)}</Text>
+              </Box>
               <Button
                 key="agents-toggle"
-                plain
-                label={`${isAgentsOpen ? '▾' : '▸'} Agents running ${agents.length}`}
+                label={isAgentsOpen ? 'Hide' : 'Show'}
                 onPress={() => void update($, showAgents, open => !open)}
               />
-              {isAgentsOpen
-                ? agents.map(a => (
-                    <Box key={`agent-${a.id}`} paddingLeft={2}>
+            </Box>
+            {isAgentsOpen
+              ? agents.map(a => (
+                  <Box key={`agent-${a.id}`} flexDirection="row" justifyContent="space-between" gap={1}>
+                    <Box flexGrow={1} flexShrink={1}>
                       <Text wrap="wrap">
-                        <Text bold>{a.type}</Text> {a.doing}{a.time ? <Text dimColor> · {a.time}</Text> : null}
+                        {a.doing}
+                        {isTypeInDoing(a) ? null : <Text dimColor> · {a.type}</Text>}
                       </Text>
                     </Box>
-                  ))
-                : null}
-            </Box>
-          ) : null}
-        </Box>
+                    {a.time ? (
+                      <Box flexShrink={0}>
+                        <Text dimColor>{a.time}</Text>
+                      </Box>
+                    ) : null}
+                  </Box>
+                ))
+              : null}
+          </Box>
+        ) : null}
 
         <Box flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1} paddingY={padY} gap={space}>
           <Box flexDirection="column" gap={space}>
