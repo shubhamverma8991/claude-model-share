@@ -32,8 +32,8 @@ export type ContextUse = {
 }
 
 /** One of this session's running agents: its type, what it's doing (one line)
- * and how long it has been at it ("4m"). */
-export type RunningAgent = { id: string; type: string; doing: string; time: string }
+ * and how long it has been at it ("4m"), when known. */
+export type RunningAgent = { id: string; type: string; doing: string; time?: string }
 
 export type Snapshot = {
   rows: ModelRow[]
