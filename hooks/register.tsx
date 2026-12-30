@@ -60,6 +60,10 @@ const agentsRunning = atom({ plugin: 'model-share', key: 'agentsRunning' } as co
 // start of every session.
 const showAgents = atom({ plugin: 'model-share', key: 'showAgents' } as const, false)
 
+// Whether the API cost estimate is open. Closed at the start of every session,
+// to save room.
+const showCost = atom({ plugin: 'model-share', key: 'showCost' } as const, false)
+
 const snapshot = atom({ plugin: 'model-share', key: 'snapshot' } as const, null, {
   shape: 'snapshot-6',
 })
@@ -731,6 +735,7 @@ export const register: Register = on => {
     const isSplit = await read($, showSplit)
     const agents = await read($, agentsRunning)
     const isAgentsOpen = await read($, showAgents)
+    const isCostOpen = await read($, showCost)
 
     if (!snap) return <Text dimColor>Counting this week's usage…</Text>
 
@@ -990,32 +995,44 @@ export const register: Register = on => {
 
         {cost ? (
           // What the usage would cost at per-token API prices, said plainly:
-          // an estimate to compare with, not what the plan charges.
+          // an estimate to compare with, not what the plan charges. One row until
+          // Show is pressed.
           <Box key="cost" flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
-            <Text bold>{COST_TITLE}</Text>
-            {costRow('cost-session', 'This session', cost.session === undefined ? undefined : fmtUsd(cost.session))}
-            {cost.lastReply !== undefined ? (
-              <Box key="cost-reply" flexDirection="row" justifyContent="space-between">
-                <Text dimColor>Last reply</Text>
-                <Text dimColor>+{fmtUsd(cost.lastReply)}</Text>
+            <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+              <Text bold>{COST_TITLE}</Text>
+              <Button
+                key="cost-toggle"
+                label={isCostOpen ? 'Hide' : 'Show'}
+                onPress={() => void update($, showCost, open => !open)}
+              />
+            </Box>
+            {isCostOpen ? (
+              <Box key="cost-details" flexDirection="column">
+                {costRow('cost-session', 'This session', cost.session === undefined ? undefined : fmtUsd(cost.session))}
+                {cost.lastReply !== undefined ? (
+                  <Box key="cost-reply" flexDirection="row" justifyContent="space-between">
+                    <Text dimColor>Last reply</Text>
+                    <Text dimColor>+{fmtUsd(cost.lastReply)}</Text>
+                  </Box>
+                ) : null}
+                {costRow('cost-today', 'Today', todayCost(snap))}
+                {costRow('cost-week', 'This week', weekCost(snap))}
+                {snap.rows.some(r => r.cost) ? (
+                  <Text key="cost-models" wrap="wrap">
+                    {snap.rows
+                      .filter(r => r.cost)
+                      .map((r, i) => (
+                        <Text key={`cost-${r.name}`}>
+                          {i ? <Text dimColor> · </Text> : null}
+                          <Text color={colorOf(r.name)}>{r.name}</Text> <Text dimColor>{fmtUsd(r.cost ?? 0)}</Text>
+                        </Text>
+                      ))}
+                  </Text>
+                ) : null}
+                {unpriced.length ? <Text key="cost-unpriced" dimColor wrap="wrap">{unpricedNote(unpriced)}</Text> : null}
+                <Text dimColor wrap="wrap">{COST_NOTE}</Text>
               </Box>
             ) : null}
-            {costRow('cost-today', 'Today', todayCost(snap))}
-            {costRow('cost-week', 'This week', weekCost(snap))}
-            {snap.rows.some(r => r.cost) ? (
-              <Text key="cost-models" wrap="wrap">
-                {snap.rows
-                  .filter(r => r.cost)
-                  .map((r, i) => (
-                    <Text key={`cost-${r.name}`}>
-                      {i ? <Text dimColor> · </Text> : null}
-                      <Text color={colorOf(r.name)}>{r.name}</Text> <Text dimColor>{fmtUsd(r.cost ?? 0)}</Text>
-                    </Text>
-                  ))}
-              </Text>
-            ) : null}
-            {unpriced.length ? <Text key="cost-unpriced" dimColor wrap="wrap">{unpricedNote(unpriced)}</Text> : null}
-            <Text dimColor wrap="wrap">{COST_NOTE}</Text>
           </Box>
         ) : null}
 
